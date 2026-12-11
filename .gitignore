@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+.venv/
+echec_connexion.png
+capture_synchro.png

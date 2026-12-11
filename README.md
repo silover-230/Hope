@@ -16,7 +16,7 @@ commences.
 
 ```
 GitHub Actions (toutes les 30 min)
-  └─ hope/sync.py ──► École Directe : devoirs + évals
+  └─ hope/sync.py ──► navigateur invisible ──► vrai site École Directe : devoirs + évals
         ├─ plan de révision (+ fiche si tu as une clé IA)
         ├─ data.enc.json  (tes données, CHIFFRÉES avec ton code Hope)
         └─ notifs ntfy ──► ton iPhone
@@ -42,19 +42,26 @@ chiffrés : sans ton code Hope, personne ne peut les lire.
 ### Étape 2 : la première connexion (la fameuse question de vérification)
 C'est toi qui la fais, une seule fois, dans un terminal en ligne fourni par GitHub :
 1. Dans ton dépôt : bouton vert **Code → onglet Codespaces → Create codespace on main**.
-2. Quand le terminal apparaît en bas, tape :
+2. Quand le terminal apparaît en bas, tape ces 3 lignes, une par une (Entrée après chacune) :
    ```
    pip install -r requirements.txt
+   python -m playwright install --with-deps chromium
    python premiere_connexion.py
    ```
-3. Donne ton identifiant et ton mot de passe École Directe, choisis la bonne réponse à la
-   question, puis invente ton **code Hope** (c'est lui que tu taperas sur ton téléphone).
-4. Le script affiche une longue ligne qui commence par `{"identifiant"`. **Copie-la en entier.**
-5. Ferme le codespace et supprime-le (github.com/codespaces → … → Delete). Il ne sert plus à rien.
+   La 2e ligne installe le navigateur invisible : elle prend 1 à 2 minutes.
+3. Donne ton identifiant (exactement comme sur le site, avec l'accent) et ton mot de passe
+   École Directe. Le mot de passe s'affiche en clair pour que tu puisses le relire.
+4. Choisis la bonne réponse à la question de vérification, puis invente ton **code Hope**
+   (c'est lui que tu taperas sur ton téléphone).
+5. Le script enregistre l'« appareil mémorisé » (chiffré) et l'envoie tout seul sur GitHub.
+   Il affiche ensuite une longue ligne qui commence par `{"identifiant"` : **copie-la en entier**.
+6. Ferme le codespace et supprime-le (github.com/codespaces → … → Delete). Il ne sert plus à rien.
 
-> Pourquoi ça marche alors que ça bloquait pour ton copain ? Une fois que tu as bien répondu,
-> École Directe donne deux clés (`cn` et `cv`). Hope les renvoie à chaque connexion, et
-> École Directe sait alors que c'est un appareil déjà vérifié.
+> Pourquoi ça marche alors que ça bloquait avant ? La page de connexion d'École Directe a un
+> système anti-robots : un programme qui imite seulement les requêtes se fait répondre
+> « mot de passe invalide », même avec le bon. Hope utilise donc un **vrai navigateur**
+> (invisible) qui remplit le vrai formulaire. Et grâce à « Se souvenir de cet appareil »,
+> la question de vérification n'est plus reposée aux synchros suivantes.
 
 ### Étape 3 : le secret
 **Settings → Secrets and variables → Actions → New repository secret**
@@ -74,7 +81,7 @@ Garde ce nom de sujet secret : n'importe qui qui le connaît pourrait lire tes n
 ### Étape 5 : premier lancement
 1. Onglet **Actions** → si GitHub demande d'activer les workflows, accepte.
 2. Clique sur **Hope** → **Run workflow** → **Run workflow**.
-3. Attends environ 1 minute (rond vert ✅). Tu dois recevoir la notif « Hope est prêt ✨ ».
+3. Attends 2 à 3 minutes (rond vert ✅). Tu dois recevoir la notif « Hope est prêt ✨ ».
 4. Ouvre `https://TON-PSEUDO.github.io/hope/` sur ton iPhone, tape ton code Hope.
 5. Dans Safari : **Partager → Sur l'écran d'accueil**. Hope devient une icône arc-en-ciel 🌈
 
@@ -124,7 +131,7 @@ Si un prof annonce une éval seulement à l'oral, Hope ne peut pas la voir 😉
 |---|---|
 | Notif « redemande la question de vérification » | Refais l'étape 2, puis remplace le secret `HOPE_SECRETS`. Réutilise le même code Hope et colle ton ancien sujet ntfy quand le script le demande. |
 | Notif « refuse l'identifiant ou le mot de passe » | Tu as changé de mot de passe ? Refais l'étape 2. |
-| « version de l'appli » refusée (code 517) | **Settings → Secrets and variables → Actions → onglet Variables** : crée `ED_VERSION` avec la version actuelle de l'appli École Directe (visible dans l'App Store). |
+| Lancement rouge ❌ dans Actions | Clique dessus : en bas de la page, **Artifacts → capture-ecole-directe** montre ce que voyait le navigateur invisible. Envoie-la à Claude. |
 | Le site dit « pas encore fait sa première synchro » | Onglet Actions : regarde si le dernier lancement est rouge, et clique dessus pour lire l'erreur. |
 | Plus aucune synchro après un long moment | GitHub coupe les tâches automatiques d'un dépôt public après 60 jours sans activité. Onglet Actions → Hope → **Enable workflow**. |
 | Le push échoue (erreur 403) | **Settings → Actions → General → Workflow permissions** : *Read and write permissions*. |

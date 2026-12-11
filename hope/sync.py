@@ -294,6 +294,35 @@ def rappels(donnees: dict, config: dict, sujet: str, lien: str | None, now: date
 
 
 # ---------------------------------------------------------------------------- principal
+class _SansNavigateur:
+    """Ancien mode (requêtes directes), gardé pour les tests : HOPE_MODE=api."""
+
+    def __init__(self, ed):
+        self.ed = ed
+
+    def __enter__(self):
+        return self.ed
+
+    def __exit__(self, *exc):
+        return False
+
+
+def ouvrir_ecoledirecte(secrets: dict, donnees: dict):
+    """Par défaut : un vrai navigateur invisible, avec l'état gardé de la dernière fois."""
+    if os.environ.get("HOPE_MODE", "navigateur") == "api":
+        return _SansNavigateur(EcoleDirecte(secrets.get("identifiant", ""), secrets.get("uuid") or str(uuidlib.uuid4()),
+                                            secrets.get("cn"), secrets.get("cv")))
+    from .ed_navigateur import EcoleDirecteNavigateur
+    nav = EcoleDirecteNavigateur(secrets.get("identifiant", ""), etat=donnees.get("navigateur"),
+                                 capture_echec=os.environ.get("HOPE_CAPTURE"))
+    if PREPARER_CONTEXTE:
+        nav.preparer_contexte = PREPARER_CONTEXTE
+    return nav
+
+
+PREPARER_CONTEXTE = None  # pour les tests : branche un faux site
+
+
 def main() -> int:
     secrets = json.loads(os.environ.get("HOPE_SECRETS") or "{}")
     code = secrets.get("code")
@@ -321,11 +350,12 @@ def main() -> int:
     due = not dernier or now - datetime.fromisoformat(dernier) >= timedelta(minutes=int(config.get("synchro_toutes_les_minutes", 55)))
     if forcer or (h_min <= now.hour <= h_max and due):
         donnees["dernier_essai"] = now.isoformat(timespec="minutes")
-        ed = EcoleDirecte(secrets.get("identifiant", ""), secrets.get("uuid") or str(uuidlib.uuid4()),
-                          secrets.get("cn"), secrets.get("cv"))
         try:
-            ed.login(secrets.get("motdepasse", ""))
-            nouvelles = synchroniser(ed, donnees, config, now)
+            with ouvrir_ecoledirecte(secrets, donnees) as ed:
+                ed.login(secrets.get("motdepasse", ""))
+                nouvelles = synchroniser(ed, donnees, config, now)
+                if hasattr(ed, "etat_a_garder"):
+                    donnees["navigateur"] = ed.etat_a_garder()  # garde « l'appareil mémorisé » à jour
             prevenir_nouvelles(nouvelles, donnees, sujet, lien, now.date())
             donnees["initialise"] = True
             donnees["maj"] = now.isoformat(timespec="minutes")

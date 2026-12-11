@@ -1,0 +1,57 @@
+name: Hope
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"   # toutes les 30 min (GitHub peut avoir un peu de retard)
+  workflow_dispatch:
+    inputs:
+      forcer:
+        description: "Forcer la lecture d'École Directe maintenant"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: hope
+  cancel-in-progress: false
+
+jobs:
+  hope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Installer le navigateur (Chromium)
+        run: python -m playwright install --with-deps chromium
+      - name: Synchro + notifs
+        env:
+          HOPE_SECRETS: ${{ secrets.HOPE_SECRETS }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          HOPE_FORCER: ${{ github.event_name == 'workflow_dispatch' && inputs.forcer && '1' || '0' }}
+          HOPE_CAPTURE: capture_synchro.png
+          HOPE_DEBUG: "1"
+        run: python -m hope.sync
+      - name: Capture d'écran si École Directe a coincé
+        if: always() && hashFiles('capture_synchro.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture-ecole-directe
+          path: capture_synchro.png
+          retention-days: 3
+      - name: Enregistrer les données chiffrées
+        run: |
+          if [ -n "$(git status --porcelain data.enc.json)" ]; then
+            git config user.name "hope-bot"
+            git config user.email "hope-bot@users.noreply.github.com"
+            git add data.enc.json
+            git commit -m "Hope : mise à jour"
+            git pull --rebase
+            git push
+          fi
