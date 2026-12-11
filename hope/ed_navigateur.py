@@ -209,11 +209,15 @@ class EcoleDirecteNavigateur:
         self._attendre_page_prete()
         res = {}
         for essai in range(1, 4):
+            _log(f"lecture de {chemin.split('?')[0]} (essai {essai})…")
             res = self.page.evaluate(
                 """async ([url, entetes]) => {
                      try {
                        // comme le site : sans cookies (credentials 'include' était refusé par l'API → « Failed to fetch »)
-                       const r = await fetch(url, {method: 'POST', headers: entetes, body: 'data={}'});
+                       const ctrl = new AbortController();
+                       const minuteur = setTimeout(() => ctrl.abort(), 20000);  // pas plus de 20 s d'attente
+                       const r = await fetch(url, {method: 'POST', headers: entetes, body: 'data={}', signal: ctrl.signal});
+                       clearTimeout(minuteur);
                        return {texte: await r.text(), token: r.headers.get('x-token'), statut: r.status};
                      } catch (e) { return {erreur: String(e)}; }
                    }""", [url, entetes])
