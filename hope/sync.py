@@ -327,8 +327,9 @@ def main() -> int:
     secrets = json.loads(os.environ.get("HOPE_SECRETS") or "{}")
     code = secrets.get("code")
     if not code:
-        print("HOPE_SECRETS manquant ou sans « code » : relis l'étape 3 du README.")
-        return 1
+        # Pas encore installé : on ne fait rien (et on n'affiche pas d'erreur rouge toutes les 30 min).
+        print("HOPE_SECRETS pas encore créé : fais la première connexion (étape 2 du README). Rien à faire pour l'instant.")
+        return 0
     sujet = secrets.get("ntfy", "")
     config = charger_json(FICHIER_CONFIG, {})
     lien = url_du_site()
