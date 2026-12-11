@@ -170,6 +170,23 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .legende .k{background:#fff;border:2px solid var(--encre);border-radius:999px;padding:1px 8px;color:var(--encre)}
 .legende .k.rev{background:var(--encre);color:#fff}
 .legende .k.ev{background:var(--tomate);color:#fff}
+.onglets button{font-size:14.5px;padding:10px 4px}
+.bandeau-jours{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;max-width:580px;margin:0 auto 12px}
+.jour-btn{border:3px solid var(--encre);background:var(--carte);border-radius:18px;padding:7px 2px 5px;display:flex;flex-direction:column;align-items:center;gap:1px;min-width:0}
+.jour-btn .nom{font-size:12.5px;font-weight:800;text-transform:capitalize}
+.jour-btn .num{font-size:19px;font-weight:900}
+.jour-btn .pt{font-size:11px;min-height:14px;color:var(--framboise);font-weight:900}
+.jour-btn.auj{border-color:var(--framboise)}
+.jour-btn.sel{background:var(--jaune);box-shadow:0 4px 0 var(--encre)}
+.jour-btn.passe{opacity:.5}
+.jour-unique{max-width:580px;margin:0 auto;background:var(--carte);border:3px solid var(--encre);border-radius:var(--r-xl);padding:14px;display:flex;flex-direction:column;gap:8px}
+.jour-unique.ajd{border-color:var(--framboise);box-shadow:0 0 0 3px var(--framboise)}
+.jour-titre h2{margin:0 0 2px}
+.jour-unique .creneau{font-size:14.5px;padding:7px 12px;border-radius:14px}
+.jour-unique .fen-tete{font-size:14px}
+.jour-unique .case .t{-webkit-line-clamp:2}
+#vue-edt iframe{width:100%;height:calc(100vh - 200px);min-height:560px;border:3px solid var(--encre);border-radius:var(--r-l);background:#fff}
+
 /* ---------- détail d'un créneau ---------- */
 #detail{position:fixed;inset:0;background:#3b2a3366;z-index:15;display:none;align-items:flex-end;justify-content:center}
 #detail.ouvert{display:flex}
@@ -211,12 +228,17 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 
   <nav class="onglets" role="tablist">
     <button role="tab" data-vue="semaine" aria-selected="true">Ma semaine</button>
+    <button role="tab" data-vue="edt" aria-selected="false">Emploi du temps</button>
     <button role="tab" data-vue="evals" aria-selected="false">Évals</button>
     <button role="tab" data-vue="devoirs" aria-selected="false">Devoirs</button>
   </nav>
 
   </div>
   <section id="vue-semaine"></section>
+  <section id="vue-edt" hidden>
+    <p class="sous" style="margin:14px 4px 8px">Ton emploi du temps de base. Ce que tu changes ici (semaine paire ou impaire, « Jour vide » quand ta journée est prise, créneaux « Devoirs »…) est pris en compte tout de suite dans « Ma semaine ».</p>
+    <iframe id="cadre-edt" title="Mon emploi du temps" loading="lazy"></iframe>
+  </section>
   <section id="vue-evals" class="etroit" hidden></section>
   <section id="vue-devoirs" class="etroit" hidden></section>
 
@@ -316,18 +338,89 @@ function jaiCommence(){
   fetch(`https://ntfy.sh/${encodeURIComponent(D.ntfy)}-ok`, {method:"POST", body:"ok"}).catch(() => {});
 }
 
+/* ---------- emploi du temps : celui de ton appli (même site, même mémoire), sinon celui lu par GitHub ---------- */
+function edtLocal(){
+  try { const st = JSON.parse(localStorage.getItem("emploi-du-temps-v1")); return st && st.weeks && st.weeks.paire ? st : null; }
+  catch { return null; }
+}
+const lundiDe = d => { const x = new Date(d.getFullYear(), d.getMonth(), d.getDate()); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; };
+function typeSemaine(st, jIso){
+  const act = st.week || "paire";
+  const ecart = Math.round((lundiDe(deIso(jIso)) - lundiDe(auj())) / (7 * 864e5));
+  if ((act === "paire" || act === "impaire") && Math.abs(ecart) % 2 === 1) return act === "paire" ? "impaire" : "paire";
+  return st.weeks[act] ? act : "paire";
+}
+function creneauxLocaux(st, jIso){
+  const di = (deIso(jIso).getDay() + 6) % 7;
+  const cle = iso(lundiDe(auj())) + "|" + di;
+  const meme = iso(lundiDe(deIso(jIso))) === iso(lundiDe(auj()));
+  let items, statut = "normal";
+  if (meme && (st.videOn || {})[cle] && (st.jourVides || {})[cle]) { items = st.jourVides[cle]; statut = "vide"; }
+  else if (meme && (st.manques || {})[cle]) { items = ((st.weeks.manque || [])[di] || []).concat((st.manqueAjouts || {})[cle] || []); statut = "manque"; }
+  else items = (st.weeks[typeSemaine(st, jIso)] || [])[di] || [];
+  return items.filter(it => Number.isFinite(+it.s) && Number.isFinite(+it.d))
+    .map(it => ({debut: +it.s, fin: +it.s + +it.d, type: it.k || "a", nom: it.l || "", detail: it.det || "", statut}))
+    .sort((a, b) => a.debut - b.debut);
+}
+function edtJour(jIso){
+  const st = edtLocal();
+  return st ? creneauxLocaux(st, jIso) : (D.edt_jours || {})[jIso] || null;
+}
+function nomSemaine(jIso){
+  const st = edtLocal();
+  const t = st ? typeSemaine(st, jIso) : (D.edt_info || {}).semaine;
+  return {paire: "Semaine paire", impaire: "Semaine impaire", vac: "Vacances", manque: "Cours manqués", vide: "Semaine vide"}[t] || "";
+}
+
+/* ---------- placement dans les créneaux « Devoirs » (même règle que Hope sur GitHub) ---------- */
+const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function placerLocalement(blocs){
+  if (!edtLocal()) return blocs;                 // pas d'emploi du temps sur cet appareil : on garde le plan de GitHub
+  const t = auj(), tIso = iso(t), maint = new Date(), minute = maint.getHours() * 60 + maint.getMinutes();
+  const libre = {}, fen = {};
+  for (let k = 0; k < 28; k++) {
+    const d = new Date(t); d.setDate(t.getDate() + k); const j = iso(d);
+    fen[j] = (edtJour(j) || []).filter(c => c.type === "v" && c.fin > c.debut).map(c => [c.debut, Math.min(c.fin, 1440)]);
+    libre[j] = fen[j].map(([a, b]) => [a, b]);
+  }
+  libre[tIso] = libre[tIso].map(([a, b]) => [Math.max(a, minute), b]).filter(([a, b]) => b - a >= 10);
+  const tri = blocs.slice().sort((x, y) => (x.pour + x.date + (x.type === "devoir" ? 1 : 0)).localeCompare(y.pour + y.date + (y.type === "devoir" ? 1 : 0)));
+  const deborde = {};
+  for (const b of tri) {
+    if (b.date < tIso) continue;
+    const prevu = deIso(b.date), dernier = deIso(b.pour); dernier.setDate(dernier.getDate() - 1);
+    const ordre = [];
+    for (let d = new Date(prevu); d >= t; d.setDate(d.getDate() - 1)) ordre.push(iso(d));
+    for (let d = new Date(prevu); d.setDate(d.getDate() + 1), d <= dernier;) ordre.push(iso(d));
+    let place = false;
+    for (const j of ordre) {
+      for (const f of libre[j] || []) if (f[1] - f[0] >= b.minutes) {
+        Object.assign(b, {date: j, heure: hhmm(f[0]), en_plus: false}); f[0] += b.minutes + 5; place = true; break;
+      }
+      if (place) break;
+    }
+    if (place) continue;
+    let j = b.date < tIso ? tIso : b.date;
+    if (!(fen[j] || []).length) j = ordre.find(x => (fen[x] || []).length) || j;
+    if (deborde[j] === undefined) deborde[j] = Math.max(18 * 60, ...(fen[j] || []).map(f => f[1]));
+    Object.assign(b, {date: j, heure: hhmm(deborde[j]), en_plus: true}); deborde[j] += b.minutes + 5;
+  }
+  return blocs;
+}
+
 /* ---------- rendu ---------- */
 function tousLesBlocs(){
   const out = [];
   for (const e of D.evals || []) for (const b of e.plan || [])
     out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
   for (const b of D.blocs_devoirs || []) out.push({...b});
+  placerLocalement(out);
   return out.sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
 }
 const estFait = id => !!fait[id];
 const jourCourt = s => deIso(s).toLocaleDateString("fr-FR", {weekday:"short", day:"numeric"});
 const labelBloc = b => b.type === "devoir" ? `devoir pour ${jourCourt(b.pour)}` : `révision · éval ${jourCourt(b.pour)}`;
-let semaine = 0;   // 0 = cette semaine, 1 = la suivante…
+let jourSel = null;  // jour affiché (AAAA-MM-JJ), aujourd'hui par défaut
 
 function caseBloc(b){
   const rev = b.type !== "devoir";
@@ -345,7 +438,7 @@ const COUL_EDT = {c:"#f6d0d3", v:"#fde7c4", r:"#ffd9e5", f:"#fbf3dd", a:"#eef0ff
 const hm = m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`.replace("h00", "h");
 const enMin = h => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
 function journee(j, ici){
-  const edt = (D.edt_jours || {})[j];
+  const edt = edtJour(j);
   if (!edt) return ici.length ? ici.map(caseBloc).join("") : `<div class="libre">Libre 🌿</div>`;
   const pris = edt.length && edt[0].statut === "vide";
   const restants = ici.slice();
@@ -367,62 +460,66 @@ function journee(j, ici){
 
 function rendreSemaine(){
   const t = auj(), tIso = iso(t);
-  const lundi = new Date(t); lundi.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 7 * semaine);
+  if (!jourSel) jourSel = tIso;
+  const lundi = lundiDe(deIso(jourSel));
   const jours = [...Array(7)].map((_, k) => { const d = new Date(lundi); d.setDate(lundi.getDate() + k); return iso(d); });
   const blocs = tousLesBlocs();
 
-  // le prochain pas (seulement sur la semaine en cours)
-  let haut = "";
-  if (semaine === 0){
-    const prochain = blocs.find(b => b.date === tIso && !estFait(b.id));
-    const restants = blocs.filter(b => b.date === tIso);
-    haut = prochain
-      ? `<div class="prochain compact">
-          <div class="etiq">Ton prochain pas · ${esc(prochain.heure || "")}</div>
-          <div class="quoi">${esc(prochain.matiere)} : ${esc(prochain.tache)}</div>
-          <div class="info">${esc(labelBloc(prochain))} · ${prochain.minutes} min</div>
-          <div class="actions">
-            <button class="btn jaune" data-go="${prochain.minutes}" data-label="${esc(prochain.matiere + " : " + prochain.tache)}">▶ Lancer ${prochain.minutes} min</button>
-            <button class="btn" data-coche="${esc(prochain.id)}">C'est fait ✓</button>
-          </div>
-          <div class="barre"><i style="width:${restants.filter(b => estFait(b.id)).length / restants.length * 100}%"></i></div>
-        </div>`
-      : `<div class="prochain compact" style="background:var(--olive)">
-          <div class="etiq">Aujourd'hui</div>
-          <div class="quoi">${blocs.some(b => b.date === tIso) ? "Tout est fait, bravo ! 🎉" : "Rien de prévu ce soir, profite ! 🌿"}</div></div>`;
-  }
+  // le prochain pas (aujourd'hui)
+  const prochain = blocs.find(b => b.date === tIso && !estFait(b.id));
+  const duJour = blocs.filter(b => b.date === tIso);
+  const haut = prochain
+    ? `<div class="prochain compact">
+        <div class="etiq">Ton prochain pas · ${esc(prochain.heure || "")}</div>
+        <div class="quoi">${esc(prochain.matiere)} : ${esc(prochain.tache)}</div>
+        <div class="info">${esc(labelBloc(prochain))} · ${prochain.minutes} min</div>
+        <div class="actions">
+          <button class="btn jaune" data-go="${prochain.minutes}" data-label="${esc(prochain.matiere + " : " + prochain.tache)}">▶ Lancer ${prochain.minutes} min</button>
+          <button class="btn" data-coche="${esc(prochain.id)}">C'est fait ✓</button>
+        </div>
+        <div class="barre"><i style="width:${duJour.filter(b => estFait(b.id)).length / duJour.length * 100}%"></i></div>
+      </div>`
+    : `<div class="prochain compact" style="background:var(--olive)">
+        <div class="etiq">Aujourd'hui</div>
+        <div class="quoi">${duJour.length ? "Tout est fait, bravo ! 🎉" : "Rien de prévu ce soir, profite ! 🌿"}</div></div>`;
 
-  const fin = deIso(jours[6]);
-  const titre = semaine === 0 ? "Cette semaine" : semaine === 1 ? "Semaine prochaine"
-    : `Semaine du ${lundi.toLocaleDateString("fr-FR", {day:"numeric", month:"long"})}`;
-  const colonnes = jours.map(j => {
-    const ici = blocs.filter(b => b.date === j);
-    const evals = (D.evals || []).filter(e => e.date === j);
-    const rendus = (D.devoirs || []).filter(d => d.date === j && !d.eval);
-    const total = ici.reduce((s, b) => s + b.minutes, 0);
-    const nom = deIso(j).toLocaleDateString("fr-FR", {weekday:"long"});
-    return `<div class="jour ${j === tIso ? "ajd" : ""} ${j < tIso ? "passe" : ""}" data-jour="${j}">
-      <div class="tete">${nom[0].toUpperCase() + nom.slice(1)}<small>${deIso(j).toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}${j === tIso ? " · aujourd'hui" : ""}</small></div>
-      ${evals.map(e => `<button class="marque ev" data-eval="${(D.evals||[]).indexOf(e)}">📌 Éval de ${esc(e.matiere)}</button>`).join("")}
-      ${rendus.map(d => `<div class="marque" ${d.fait_ed || estFait("dv-" + d.id) ? 'style="text-decoration:line-through;opacity:.6"' : ""}>📤 à rendre : ${esc(d.matiere)}</div>`).join("")}
-      ${journee(j, ici)}
-      ${total ? `<div class="total">${total} min de travail</div>` : ""}
-    </div>`;
+  // bandeau des 7 jours : on choisit le jour à afficher
+  const bandeau = jours.map(j => {
+    const d = deIso(j), n = blocs.filter(b => b.date === j).length;
+    const ev = (D.evals || []).some(e => e.date === j);
+    return `<button class="jour-btn ${j === jourSel ? "sel" : ""} ${j === tIso ? "auj" : ""} ${j < tIso ? "passe" : ""}" data-choisir="${j}">
+      <span class="nom">${d.toLocaleDateString("fr-FR", {weekday: "short"}).replace(".", "")}</span>
+      <span class="num">${d.getDate()}</span>
+      <span class="pt">${ev ? "📌" : n ? "•".repeat(Math.min(n, 3)) : ""}</span></button>`;
   }).join("");
 
+  // le jour choisi, en grand
+  const j = jourSel, ici = blocs.filter(b => b.date === j);
+  const evals = (D.evals || []).filter(e => e.date === j);
+  const rendus = (D.devoirs || []).filter(d => d.date === j && !d.eval);
+  const total = ici.reduce((s, b) => s + b.minutes, 0);
+  const nom = deIso(j).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
+  const semaineTxt = nomSemaine(j);
+  const jourHtml = `<div class="jour-unique ${j === tIso ? "ajd" : ""}">
+      <div class="jour-titre"><h2>${nom[0].toUpperCase() + nom.slice(1)}</h2>
+        <span class="sous">${j === tIso ? "aujourd'hui" : esc(quand(j))}${semaineTxt ? " · " + semaineTxt : ""}${total ? ` · ${total} min de travail` : ""}</span></div>
+      ${evals.map(e => `<button class="marque ev" data-eval="${(D.evals||[]).indexOf(e)}">📌 Éval de ${esc(e.matiere)} aujourd'hui</button>`).join("")}
+      ${rendus.map(d => `<div class="marque" ${d.fait_ed || estFait("dv-" + d.id) ? 'style="text-decoration:line-through;opacity:.6"' : ""}>📤 à rendre : ${esc(d.matiere)}</div>`).join("")}
+      ${j < tIso ? `<div class="libre">Journée passée</div>` : journee(j, ici)}
+    </div>`;
+
+  const sem = Math.round((lundi - lundiDe(t)) / (7 * 864e5));
+  const titre = sem === 0 ? "Cette semaine" : sem === 1 ? "Semaine prochaine" : sem === -1 ? "Semaine dernière"
+    : `Semaine du ${lundi.toLocaleDateString("fr-FR", {day: "numeric", month: "long"})}`;
   $("#vue-semaine").innerHTML = haut +
     `<div class="nav-sem">
-      <button class="rond-nav" data-sem="-1" aria-label="Semaine précédente" ${semaine <= 0 ? "disabled style='opacity:.35'" : ""}>‹</button>
-      <h2>${titre}<br><span class="sous" style="font-size:14px">${lundi.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})} → ${fin.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}</span></h2>
+      <button class="rond-nav" data-sem="-1" aria-label="Semaine précédente">‹</button>
+      <h2>${titre}${nomSemaine(jours[0]) ? `<br><span class="sous" style="font-size:14px">${nomSemaine(jours[0])}</span>` : ""}</h2>
       <button class="rond-nav" data-sem="1" aria-label="Semaine suivante">›</button>
     </div>
-    <div class="legende">${D.edt_jours ? `<a class="btn petit" href="../emploi-du-temps/">✏️ Modifier mon emploi du temps</a>` : ""}<span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu <span class="k ev">📌</span> jour de l'éval</div>
-    <div class="semaine" id="grille">${colonnes}</div>`;
-
-  if (semaine === 0){
-    const col = document.querySelector(`.jour[data-jour="${tIso}"]`);
-    if (col) { const g = $("#grille"); g.scrollLeft = Math.max(0, col.offsetLeft - g.offsetLeft - 4); }
-  }
+    <div class="bandeau-jours">${bandeau}</div>
+    ${jourHtml}
+    <div class="legende"><span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu</div>`;
 }
 
 /* ---------- détail d'un créneau ---------- */
@@ -565,11 +662,15 @@ $("#app").addEventListener("click", ev => {
   const tab = ev.target.closest("[data-vue]");
   if (tab){
     document.querySelectorAll("[data-vue]").forEach(b => b.setAttribute("aria-selected", b === tab));
-    for (const v of ["semaine", "evals", "devoirs"]) $("#vue-" + v).hidden = v !== tab.dataset.vue;
+    for (const v of ["semaine", "edt", "evals", "devoirs"]) $("#vue-" + v).hidden = v !== tab.dataset.vue;
+    if (tab.dataset.vue === "edt" && !$("#cadre-edt").getAttribute("src")) $("#cadre-edt").src = "../emploi-du-temps/";
+    if (tab.dataset.vue === "semaine") rendre();
     return;
   }
   const nav = ev.target.closest("[data-sem]");
-  if (nav){ semaine = Math.max(0, semaine + +nav.dataset.sem); rendreSemaine(); return; }
+  if (nav){ const d = deIso(jourSel || iso(auj())); d.setDate(d.getDate() + 7 * +nav.dataset.sem); jourSel = iso(d); rendreSemaine(); return; }
+  const ch = ev.target.closest("[data-choisir]");
+  if (ch){ jourSel = ch.dataset.choisir; rendreSemaine(); return; }
   const bl = ev.target.closest("[data-bloc]");
   if (bl){ dernierDetail = bl.dataset.bloc; ouvrirDetail(dernierDetail); return; }
   const me = ev.target.closest("[data-eval]");
@@ -625,6 +726,9 @@ function maj(){
   }
 }
 $("#mstop").addEventListener("click", () => { clearInterval(tic); tic = null; $("#minuteur").className = ""; });
+
+/* ---------- quand l'emploi du temps change (dans l'onglet ou ailleurs), Hope suit tout de suite ---------- */
+window.addEventListener("storage", e => { if (D && e.key === "emploi-du-temps-v1") rendre(); });
 
 /* ---------- démarrage ---------- */
 const memo = store.get("hope-code", null);

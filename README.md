@@ -77,13 +77,15 @@ Garde ce nom de sujet secret : n'importe qui qui le connaît pourrait lire tes n
 « Ma semaine » affiche alors ta journée entière (cours, trajets, repas…) et Hope range ton
 travail **dans tes créneaux « Devoirs »**. Un jour mis en **« Jour vide »** dans ton emploi du
 temps (journée prise) ne reçoit aucun travail : Hope le déplace sur un autre jour, avant la
-date de rendu. Dans le Terminal :
+date de rendu. Ton emploi du temps se trouve aussi **dans Hope**, onglet **« Emploi du temps »** : tu
+le modifies là, et « Ma semaine » suit tout de suite. Pour que les notifs suivent aussi (même Mac
+éteint), dans le Terminal :
 ```
 cd ~/Hope && .venv/bin/python -m hope.mac edt
 ```
 Donne l'adresse mail et le mot de passe **de ton appli emploi du temps**. Ils vont dans le
 trousseau du Mac et dans le secret GitHub (chiffré), pour que Hope puisse lire ton emploi du
-temps même Mac éteint. Pour le modifier : bouton **« ✏️ Modifier mon emploi du temps »** dans Hope.
+temps même Mac éteint.
 
 À savoir : ton appli ne garde les « Jour vide » que pour la **semaine en cours**. Pour les
 semaines suivantes, Hope suppose que paire et impaire alternent.
