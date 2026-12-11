@@ -83,6 +83,7 @@ class EcoleDirecte:
         self.token: str | None = None       # X-Token
         self.token_2fa: str | None = None   # 2FA-Token
         self.gtk: str | None = None
+        self.cookies_gtk: str = ""        # TOUS les cookies reçus avec le GTK (il y en a 2)
         self.compte: Compte | None = None
         self._propositions: list[str] = []
         self.http = http or requests.Session()
@@ -98,7 +99,7 @@ class EcoleDirecte:
         if auth:
             if self.gtk:
                 h["X-GTK"] = self.gtk
-                h["Cookie"] = f"GTK={self.gtk}"
+                h["Cookie"] = self.cookies_gtk or f"GTK={self.gtk}"
         sep = "&" if "?" in path else "?"
         url = f"{API}{path}{sep}v={ED_VERSION}"
         # Exactement comme le site : « data= » suivi du JSON tel quel (accents en UTF-8),
@@ -122,16 +123,26 @@ class EcoleDirecte:
         return payload
 
     def _recuperer_gtk(self) -> None:
-        """École Directe demande un cookie GTK avant la connexion."""
+        """École Directe donne 2 cookies (dont GTK) avant chaque connexion.
+
+        Il faut renvoyer le GTK dans l'en-tête X-GTK ET les 2 cookies dans l'en-tête Cookie,
+        sinon elle répond « Identifiant et/ou mot de passe invalide ! » même si tout est juste.
+        """
         try:
             r = self.http.get(f"{API}/login.awp", params={"gtk": "1", "v": ED_VERSION}, timeout=30)
         except requests.RequestException as e:
             raise EDError(f"École Directe ne répond pas ({e}).")
+        cookies: dict[str, str] = {}
+        for nom, valeur in getattr(r, "cookies", {}).items():
+            cookies[nom] = valeur
         brut = r.headers.get("set-cookie", "") or ""
-        m = re.search(r"(?:^|[;,]\s*)GTK=([^;,\s]+)", brut)
-        self.gtk = (m.group(1) if m else None) or r.cookies.get("GTK") or self.http.cookies.get("GTK")
+        for m in re.finditer(r"(?:^|,\s*)([A-Za-z0-9_.\-]+)=([^;,]*)", brut):
+            cookies.setdefault(m.group(1), m.group(2))
+        self.gtk = cookies.get("GTK")
+        self.cookies_gtk = "; ".join(f"{k}={v}" for k, v in cookies.items())
         if DEBUG:
-            print(f"[debug] GTK -> HTTP {r.status_code}, cookie GTK {'reçu' if self.gtk else 'ABSENT'}")
+            print(f"[debug] GTK -> HTTP {r.status_code}, cookie GTK {'reçu' if self.gtk else 'ABSENT'}, "
+                  f"{len(cookies)} cookie(s) : {', '.join(cookies)}")
 
     def _verifier(self, rep: dict) -> None:
         code, msg = rep.get("code"), rep.get("message") or ""
@@ -160,8 +171,7 @@ class EcoleDirecte:
         return corps
 
     def login(self, motdepasse: str) -> Compte:
-        if not self.gtk:
-            self._recuperer_gtk()
+        self._recuperer_gtk()  # un GTK tout neuf avant CHAQUE connexion, comme le site
         rep = self._post("/login.awp", self._corps_login(motdepasse), auth=True)
         self._verifier(rep)
         comptes = (rep.get("data") or {}).get("accounts") or []
