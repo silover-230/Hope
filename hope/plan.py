@@ -25,55 +25,64 @@ def _bid(*parts) -> str:
 
 
 def construire_plan(cle_eval: str, jour_eval: date, aujourd_hui: date, config: dict,
-                    trop_tard_ce_soir: bool = False, charge: dict | None = None) -> list[dict]:
-    """Liste de blocs {id, date, type, minutes, tache} du premier jour au jour J-1.
+                    trop_tard_ce_soir: bool = False, charge: dict | None = None,
+                    analyse: dict | None = None) -> list[dict]:
+    """Plan de révision adapté à ce qu'il y a à réviser (voir analyse.py).
 
-    `charge` = minutes déjà prévues par jour (autres évals) : si un soir est plein,
-    on n'y ajoute pas de 2e bloc, pour ne pas dépasser minutes_max_par_soir.
+    Exemple « les nombres en portugais » (par cœur) : 2 séances de 10 min par soir, espacées,
+    sur 4 jours, puis un dernier tour la veille. « Développer et factoriser » (exercices) :
+    25 min par soir sur 6 jours (2 séances les 3 derniers jours).
     """
+    from .analyse import analyser, taches as taches_de
+    analyse = analyse or analyser("", "")
     charge = charge or {}
     maxi = int(config.get("minutes_max_par_soir", 100))
-    avance = int(config.get("jours_d_avance", 7))
-    minutes = int(config.get("minutes_par_bloc", 25))
-    debut = max(aujourd_hui, jour_eval - timedelta(days=avance))
+    minutes, par_soir, ecart = analyse["minutes"], analyse["par_soir"], analyse["ecart"]
+    travail, finales = taches_de(analyse)
+    debut = max(aujourd_hui, jour_eval - timedelta(days=analyse["jours"]))
     if debut == aujourd_hui and trop_tard_ce_soir and jour_eval - aujourd_hui > timedelta(days=1):
         debut = aujourd_hui + timedelta(days=1)
+    lancement_txt = f"Lancement : rassemble tout ce qu'il faut savoir sur {analyse['sujet']}"
 
     blocs: list[dict] = []
     i_travail = 0
-    jour = debut
     premier = True
-    # Éval lointaine : un petit lancement de 10 min tout de suite, le vrai plan commence à J-7.
+
+    def ajouter(type_, m, t, jour_, espace=False):
+        b = {"type": type_, "minutes": m, "tache": t, "date": jour_.isoformat()}
+        if espace and ecart:
+            b["ecart"] = ecart
+        blocs.append(b)
+
     lancement = aujourd_hui + timedelta(days=1 if trop_tard_ce_soir else 0)
-    if lancement < debut:
-        blocs.append({"type": "lancement", "minutes": 10, "date": lancement.isoformat(),
-                      "tache": "Lancement : rassemble ton cours et lis la fiche Hope en entier"})
+    if lancement < debut:  # éval lointaine : 10 min tout de suite, le vrai plan commence plus tard
+        ajouter("lancement", 10, lancement_txt, lancement)
         premier = False
+    jour = debut
     while jour < jour_eval:
         reste = (jour_eval - jour).days
         if reste == 1:
-            for t, m in zip(TACHES_FINALES, (minutes, minutes, 5)):
-                blocs.append({"type": "final", "minutes": m, "tache": t, "date": jour.isoformat()})
+            for k, (t, m) in enumerate(finales):
+                ajouter("final", m, t, jour, espace=k > 0)
         else:
-            nb = 2 if reste <= 3 else 1
-            if nb == 2 and charge.get(jour.isoformat(), 0) + 2 * minutes > maxi:
+            nb = par_soir if par_soir > 1 else (2 if reste <= 3 else 1)
+            if nb >= 2 and charge.get(jour.isoformat(), 0) + nb * minutes > maxi:
                 nb = 1
             if reste > 3 and not premier and charge.get(jour.isoformat(), 0) + minutes > maxi:
                 nb = 0  # soir déjà plein et éval encore loin : on saute ce jour
-            for _ in range(nb):
+            for k in range(nb):
                 if premier:
-                    blocs.append({"type": "lancement", "minutes": 10, "date": jour.isoformat(),
-                                  "tache": "Lancement : rassemble ton cours et lis la fiche Hope en entier"})
+                    ajouter("lancement", 10, lancement_txt, jour)
                     premier = False
                     continue
-                t = TACHES_TRAVAIL[i_travail % len(TACHES_TRAVAIL)]
+                t = travail[i_travail % len(travail)]
                 i_travail += 1
-                blocs.append({"type": "travail", "minutes": minutes, "tache": t, "date": jour.isoformat()})
+                ajouter("travail", minutes, t, jour, espace=k > 0)
         jour += timedelta(days=1)
 
-    if not blocs:  # éval demain matin découverte trop tard : un mini-plan ce soir
-        for t, m in zip(TACHES_FINALES, (minutes, minutes, 5)):
-            blocs.append({"type": "final", "minutes": m, "tache": t, "date": aujourd_hui.isoformat()})
+    if not blocs:  # éval demain découverte trop tard : un mini-plan ce soir
+        for k, (t, m) in enumerate(finales):
+            ajouter("final", m, t, aujourd_hui, espace=k > 0)
 
     for n, b in enumerate(blocs):
         b["id"] = _bid(cle_eval, b["date"], n)
@@ -108,6 +117,9 @@ def planifier_devoirs(devoirs: list[dict], evals: list[dict], aujourd_hui: date,
         if dv.get("eval") or dv.get("fait_ed"):
             continue
         rendu = date.fromisoformat(dv["date"])
+        from .analyse import minutes_devoir
+        m_dv = minutes_devoir(dv.get("texte", ""), dv.get("matiere", "")) if config.get("minutes_par_devoir") in (None, 25) \
+            else int(config["minutes_par_devoir"])
         dernier = rendu - timedelta(days=1)          # au plus tard la veille
         if dernier < aujourd_hui:
             continue
@@ -115,13 +127,13 @@ def planifier_devoirs(devoirs: list[dict], evals: list[dict], aujourd_hui: date,
         cible = min(dernier, max(debut, rendu - timedelta(days=avance)))
         jours = [cible - timedelta(days=k) for k in range((cible - debut).days + 1)]  # cible, puis plus tôt
         jours += [cible + timedelta(days=k) for k in range(1, (dernier - cible).days + 1)]  # ou plus tard
-        choix = next((d for d in jours if charge.get(d, 0) + minutes <= maxi), None)
+        choix = next((d for d in jours if charge.get(d, 0) + m_dv <= maxi), None)
         if choix is None:
             choix = min(jours, key=lambda d: charge.get(d, 0))
-        charge[choix] = charge.get(choix, 0) + minutes
+        charge[choix] = charge.get(choix, 0) + m_dv
         resume = (dv.get("texte") or "").split("\n")[0].strip()
         blocs.append({
-            "id": "dv-" + str(dv["id"]), "type": "devoir", "date": choix.isoformat(), "minutes": minutes,
+            "id": "dv-" + str(dv["id"]), "type": "devoir", "date": choix.isoformat(), "minutes": m_dv,
             "matiere": dv["matiere"], "pour": dv["date"],
             "tache": (resume[:110] + "…") if len(resume) > 110 else (resume or "Faire le devoir"),
         })
@@ -168,14 +180,20 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         libre[t0] = [[max(a, minute_actuelle), b] for a, b in libre[t0] if b - max(a, minute_actuelle) >= 10]
 
     tous = [(ev["date"], 0, b) for ev in evals for b in ev.get("plan", [])] + [(b["pour"], 1, b) for b in devoirs_blocs]
-    tous.sort(key=lambda x: (x[0], x[2]["date"], x[1]))
+    tous.sort(key=lambda x: (x[0], x[2]["date"], x[1], 1 if x[2].get("ecart") else 0))
+
+    fin_groupe: dict[tuple, int] = {}  # (jour, matière, échéance) -> fin de la dernière séance placée
 
     def essayer(jour: str, b: dict) -> bool:
+        groupe = (jour, b.get("matiere"), b.get("pour"))
+        mini = fin_groupe.get(groupe, -10**6) + int(b.get("ecart", 0)) if b.get("ecart") else -10**6
         for f in libre.get(jour, []):
-            if f[1] - f[0] >= b["minutes"]:
-                b["date"], b["heure"], b["fin"] = jour, _hhmm(f[0]), _hhmm(f[0] + b["minutes"])
+            depart = max(f[0], mini)
+            if f[1] - depart >= b["minutes"]:
+                b["date"], b["heure"], b["fin"] = jour, _hhmm(depart), _hhmm(depart + b["minutes"])
                 b.pop("en_plus", None)
-                f[0] += b["minutes"] + pause
+                f[0] = depart + b["minutes"] + pause
+                fin_groupe[groupe] = depart + b["minutes"]
                 return True
         return False
 

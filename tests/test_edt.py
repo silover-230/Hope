@@ -84,4 +84,25 @@ assert sync.main() == 0 and not envoyees, (premier, envoyees)
 os.environ["HOPE_MAINTENANT"] = f"2026-12-10T{premier}"
 assert sync.main() == 0 and envoyees and "Ce soir" in envoyees[0][1], envoyees
 print(f"3. Rappel du soir à {premier} (début du 1er créneau Devoirs) : OK")
+# ---- 4. une éval « par cœur » (les nombres en portugais) : séances courtes, 2 par soir, espacées
+from hope.analyse import analyser
+from hope.plan import construire_plan, placer_dans_creneaux
+an = analyser("Portugais", "Évaluation : les nombres de 1 à 100")
+assert an["genre"] == "memo" and an["minutes"] == 10 and an["par_soir"] == 2
+plan = construire_plan("pt", date(2026, 12, 18), AUJ, {}, analyse=an)
+for b in plan:
+    b["matiere"], b["pour"] = "Portugais", "2026-12-18"
+fen = {f"2026-12-{j}": [(17 * 60 + 30, 19 * 60), (20 * 60 + 30, 21 * 60)] for j in range(10, 18)}
+placer_dans_creneaux([{"date": "2026-12-18", "plan": plan}], [], fen, AUJ, {})
+par_jour = {}
+for b in plan:
+    par_jour.setdefault(b["date"], []).append(b)
+for j, bs in sorted(par_jour.items()):
+    hs = sorted(int(b["heure"][:2]) * 60 + int(b["heure"][3:]) for b in bs)
+    if len(bs) >= 2:
+        assert hs[1] - hs[0] >= 45, (j, [b["heure"] for b in bs])   # 2e séance au moins 45 min après la 1re
+assert all(b["minutes"] <= 15 for b in plan) and "nombres" in plan[1]["tache"]
+print("4. Éval par cœur (nombres en portugais) :", an["resume"])
+for j, bs in sorted(par_jour.items()):
+    print("   ", j, [(b["heure"], b["minutes"], b["tache"][:48]) for b in bs])
 print("Tout est vert ✅ (emploi du temps)")

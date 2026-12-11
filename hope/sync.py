@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from . import ia, notifs
 from .coffre import chiffrer, dechiffrer
 from .ed_client import EcoleDirecte, EDError, MauvaisIdentifiants, QuestionDeSecuriteDemandee, b64decode_txt
+from .analyse import ANALYSE_V, analyser
 from .edt import EDTIndisponible, creneaux_du_jour, fenetres_devoirs, lire_depuis_supabase, type_de_semaine
 from .plan import construire_plan, heure_de_debut, placer_dans_creneaux, placer_les_blocs, planifier_devoirs
 
@@ -138,8 +139,9 @@ def synchroniser(ed: EcoleDirecte, donnees: dict, config: dict, now: datetime) -
                 charge[b["date"]] = charge.get(b["date"], 0) + b["minutes"]
         for b in donnees.get("blocs_devoirs", []):
             charge[b["date"]] = charge.get(b["date"], 0) + b["minutes"]
+        ev["analyse"] = analyser(dv["matiere"], dv["texte"])
         ev["plan"] = construire_plan(cle, date.fromisoformat(dv["date"]), today, config,
-                                     trop_tard_ce_soir=now.time() >= time(21, 0), charge=charge)
+                                     trop_tard_ce_soir=now.time() >= time(21, 0), charge=charge, analyse=ev["analyse"])
         ev["fiche"] = None
         try:
             ev["seances"] = seances_recentes(detail, dv["matiere_ed"], today, int(config.get("seances_jours", 21)))
@@ -171,6 +173,11 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
     """Recalcule les créneaux des devoirs (à chaque synchro) et les heures de tous les blocs."""
     today = now.date()
     evals = [e for e in donnees.get("evals", []) if e["date"] >= today.isoformat()]
+    for e in evals:  # règles de compréhension changées : on refait le plan avec les nouvelles
+        if (e.get("analyse") or {}).get("v") != ANALYSE_V:
+            e["analyse"] = analyser(e["matiere"], e.get("annonce", ""))
+            e["plan"] = construire_plan(e["cle"], date.fromisoformat(e["date"]), today, config,
+                                        trop_tard_ce_soir=now.time() >= time(21, 0), analyse=e["analyse"])
     for e in evals:  # on oublie les séances d'éval des jours passés
         e["plan"] = [b for b in e.get("plan", []) if b["date"] >= today.isoformat()] or e.get("plan", [])
         for b in e["plan"]:

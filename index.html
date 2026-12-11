@@ -96,6 +96,7 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .eval h3{margin:0;font-size:23px;font-weight:900}
 .eval .quand{font-weight:800}
 .eval .annonce{background:#fff;border-radius:var(--r-m);padding:10px 13px;margin-top:12px;font-weight:700;border:2px solid var(--encre);white-space:pre-line}
+.compris{background:#fff;border-radius:var(--r-m);padding:9px 12px;margin-top:10px;font-weight:700;font-size:15px;border:2px dashed var(--encre)}
 .eval .boutons{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
 .jour-plan{font-weight:900;margin:14px 4px 8px;font-size:15px}
 .jour-plan::first-letter{text-transform:uppercase}
@@ -384,8 +385,9 @@ function placerLocalement(blocs){
     libre[j] = fen[j].map(([a, b]) => [a, b]);
   }
   libre[tIso] = libre[tIso].map(([a, b]) => [Math.max(a, minute), b]).filter(([a, b]) => b - a >= 10);
-  const tri = blocs.slice().sort((x, y) => (x.pour + x.date + (x.type === "devoir" ? 1 : 0)).localeCompare(y.pour + y.date + (y.type === "devoir" ? 1 : 0)));
-  const deborde = {};
+  const cleTri = b => b.pour + b.date + (b.type === "devoir" ? 1 : 0) + (b.ecart ? 1 : 0);
+  const tri = blocs.slice().sort((x, y) => cleTri(x).localeCompare(cleTri(y)));
+  const deborde = {}, finGroupe = {};
   for (const b of tri) {
     if (b.date < tIso) continue;
     const prevu = deIso(b.date), dernier = deIso(b.pour); dernier.setDate(dernier.getDate() - 1);
@@ -394,8 +396,14 @@ function placerLocalement(blocs){
     for (let d = new Date(prevu); d.setDate(d.getDate() + 1), d <= dernier;) ordre.push(iso(d));
     let place = false;
     for (const j of ordre) {
-      for (const f of libre[j] || []) if (f[1] - f[0] >= b.minutes) {
-        Object.assign(b, {date: j, heure: hhmm(f[0]), en_plus: false}); f[0] += b.minutes + 5; place = true; break;
+      const g = j + "|" + b.matiere + "|" + b.pour;
+      const mini = b.ecart && finGroupe[g] !== undefined ? finGroupe[g] + b.ecart : -1e9;
+      for (const f of libre[j] || []) {
+        const dep = Math.max(f[0], mini);
+        if (f[1] - dep >= b.minutes) {
+          Object.assign(b, {date: j, heure: hhmm(dep), en_plus: false}); f[0] = dep + b.minutes + 5;
+          finGroupe[g] = dep + b.minutes; place = true; break;
+        }
       }
       if (place) break;
     }
@@ -588,6 +596,7 @@ function rendreEvals(){
           <div class="meta" style="margin-top:4px"><span class="pastille">${e.repere === "prof" ? "notée par ton prof" : "repérée dans le texte"}</span></div></div>
       </div>
       ${e.annonce ? `<div class="annonce">${esc(e.annonce)}</div>` : ""}
+      ${e.analyse ? `<div class="compris">🧠 <b>Hope a compris :</b> ${esc(e.analyse.resume)}.</div>` : ""}
       <div class="barre"><i style="width:${plan.length ? faits / plan.length * 100 : 0}%"></i></div>
       <div class="meta" style="margin-top:6px">${faits}/${plan.length} blocs faits</div>
       <div class="boutons">
