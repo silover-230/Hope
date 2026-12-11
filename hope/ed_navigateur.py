@@ -212,7 +212,8 @@ class EcoleDirecteNavigateur:
             res = self.page.evaluate(
                 """async ([url, entetes]) => {
                      try {
-                       const r = await fetch(url, {method: 'POST', credentials: 'include', headers: entetes, body: 'data={}'});
+                       // comme le site : sans cookies (credentials 'include' était refusé par l'API → « Failed to fetch »)
+                       const r = await fetch(url, {method: 'POST', headers: entetes, body: 'data={}'});
                        return {texte: await r.text(), token: r.headers.get('x-token'), statut: r.status};
                      } catch (e) { return {erreur: String(e)}; }
                    }""", [url, entetes])
