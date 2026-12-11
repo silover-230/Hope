@@ -61,15 +61,12 @@ class EcoleDirecteNavigateur:
             self._pw = self._pw_ext
         exe = os.environ.get("HOPE_CHROMIUM") or None
         self._browser = self._pw.chromium.launch(
-            headless=self.headless, executable_path=exe,
-            args=["--disable-blink-features=AutomationControlled", "--no-sandbox"])
+            headless=self.headless, executable_path=exe, args=["--no-sandbox"])
         self._context = self._browser.new_context(
             storage_state=self.etat or None, locale="fr-FR", timezone_id="Europe/Paris",
             user_agent=USER_AGENT, viewport={"width": 1280, "height": 900})
         if getattr(self, "preparer_contexte", None):  # pour les tests (faux site)
             self.preparer_contexte(self._context)
-        self._context.add_init_script(
-            "Object.defineProperty(navigator, 'webdriver', {get: () => undefined});")
         self.page = self._context.new_page()
         self.page.on("response", self._noter_jetons)
         return self
