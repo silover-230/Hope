@@ -73,6 +73,27 @@ Garde ce nom de sujet secret : n'importe qui qui le connaît pourrait lire tes n
    l'installation, le temps que GitHub prépare tout), puis tape ton code Hope.
 2. **Partager → Sur l'écran d'accueil** : Hope devient une icône arc-en-ciel 🌈
 
+### Étape 5 (facultative) : brancher ton emploi du temps
+« Ma semaine » affiche alors ta journée entière (cours, trajets, repas…) et Hope range ton
+travail **dans tes créneaux « Devoirs »**. Un jour mis en **« Jour vide »** dans ton emploi du
+temps (journée prise) ne reçoit aucun travail : Hope le déplace sur un autre jour, avant la
+date de rendu. Dans le Terminal :
+```
+cd ~/Hope && .venv/bin/python -m hope.mac edt
+```
+Donne l'adresse mail et le mot de passe **de ton appli emploi du temps**. Ils vont dans le
+trousseau du Mac et dans le secret GitHub (chiffré), pour que Hope puisse lire ton emploi du
+temps même Mac éteint. Pour le modifier : bouton **« ✏️ Modifier mon emploi du temps »** dans Hope.
+
+À savoir : ton appli ne garde les « Jour vide » que pour la **semaine en cours**. Pour les
+semaines suivantes, Hope suppose que paire et impaire alternent.
+
+### Mettre Hope à jour sur ton Mac
+Quand Claude a amélioré Hope, une ligne suffit (tes réglages et tes secrets ne bougent pas) :
+```
+curl -fsSL https://github.com/silover-230/Hope/archive/refs/heads/main.zip -o /tmp/h.zip && unzip -oq /tmp/h.zip -d /tmp && cp -R /tmp/Hope-main/. ~/Hope/
+```
+
 ### Et après ?
 Rien ! Tant que ton Mac est allumé, Hope relit ton cahier de texte toutes les heures (7h-22h).
 Si ton Mac reste éteint plus de 2 jours, Hope te le dit gentiment sur ton téléphone.

@@ -156,6 +156,14 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .case .coche{position:absolute;top:7px;right:7px;width:24px;height:24px;border-radius:50%;border:3px solid var(--encre);background:#fff;font-size:13px;display:grid;place-items:center;font-weight:900}
 .case.fait{background:#ece7e0}.case.fait .t,.case.fait .m{text-decoration:line-through;color:var(--doux)}
 .case.fait .coche{background:var(--ok)}
+.creneau{background:var(--e);border-radius:12px;padding:4px 8px;font-size:12.5px;font-weight:700;color:#4b3a42;line-height:1.25}
+.creneau b{font-weight:900}
+.fenetre{border:3px dashed #d8973c;border-radius:18px;padding:6px;display:flex;flex-direction:column;gap:6px;background:#fff8ec}
+.fen-tete{font-size:12.5px;font-weight:900;color:#8a5a14}
+.fen-tete.plus{color:var(--tomate)}
+.libre.petit{font-size:12.5px;margin:0}
+.marque.pris{background:#e9dcff}
+.legende a.btn{text-decoration:none;margin-right:6px}
 .libre{margin:auto 0;text-align:center;color:var(--doux);font-weight:800;font-size:14px}
 .total{text-align:center;font-size:12.5px;font-weight:800;color:var(--doux);margin-top:auto}
 .legende{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;font-weight:800;color:var(--doux);margin:2px auto 0;max-width:580px}
@@ -332,6 +340,31 @@ function caseBloc(b){
   </button>`;
 }
 
+/* ---------- journée complète (emploi du temps) avec les blocs Hope dans les créneaux Devoirs ---------- */
+const COUL_EDT = {c:"#f6d0d3", v:"#fde7c4", r:"#ffd9e5", f:"#fbf3dd", a:"#eef0ff", o:"#ead7db", s:"#e3f4ea", t:"#eceae6"};
+const hm = m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`.replace("h00", "h");
+const enMin = h => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
+function journee(j, ici){
+  const edt = (D.edt_jours || {})[j];
+  if (!edt) return ici.length ? ici.map(caseBloc).join("") : `<div class="libre">Libre 🌿</div>`;
+  const pris = edt.length && edt[0].statut === "vide";
+  const restants = ici.slice();
+  let html = pris ? `<div class="marque pris">🙅‍♀️ Journée prise</div>` : "";
+  for (const c of edt) {
+    if (c.type === "d") continue;                          // le dodo n'a pas besoin d'être affiché
+    if (c.type === "v") {
+      const dedans = restants.filter(b => !b.en_plus && enMin(b.heure) >= c.debut && enMin(b.heure) < c.fin);
+      dedans.forEach(b => restants.splice(restants.indexOf(b), 1));
+      html += `<div class="fenetre"><div class="fen-tete">✏️ ${hm(c.debut)}–${hm(c.fin)} · ${esc(c.nom || "Devoirs")}</div>
+        ${dedans.length ? dedans.map(caseBloc).join("") : `<div class="libre petit">Rien de prévu, profite 🌿</div>`}</div>`;
+    } else {
+      html += `<div class="creneau" style="--e:${COUL_EDT[c.type] || "#f1ece3"}"><b>${hm(c.debut)}</b> ${esc(c.nom)}</div>`;
+    }
+  }
+  if (restants.length) html += `<div class="fen-tete plus">⚠️ En plus (pas assez de place dans tes créneaux)</div>` + restants.map(caseBloc).join("");
+  return html || `<div class="libre">Libre 🌿</div>`;
+}
+
 function rendreSemaine(){
   const t = auj(), tIso = iso(t);
   const lundi = new Date(t); lundi.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 7 * semaine);
@@ -372,7 +405,7 @@ function rendreSemaine(){
       <div class="tete">${nom[0].toUpperCase() + nom.slice(1)}<small>${deIso(j).toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}${j === tIso ? " · aujourd'hui" : ""}</small></div>
       ${evals.map(e => `<button class="marque ev" data-eval="${(D.evals||[]).indexOf(e)}">📌 Éval de ${esc(e.matiere)}</button>`).join("")}
       ${rendus.map(d => `<div class="marque" ${d.fait_ed || estFait("dv-" + d.id) ? 'style="text-decoration:line-through;opacity:.6"' : ""}>📤 à rendre : ${esc(d.matiere)}</div>`).join("")}
-      ${ici.length ? ici.map(caseBloc).join("") : `<div class="libre">Libre 🌿</div>`}
+      ${journee(j, ici)}
       ${total ? `<div class="total">${total} min de travail</div>` : ""}
     </div>`;
   }).join("");
@@ -383,7 +416,7 @@ function rendreSemaine(){
       <h2>${titre}<br><span class="sous" style="font-size:14px">${lundi.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})} → ${fin.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}</span></h2>
       <button class="rond-nav" data-sem="1" aria-label="Semaine suivante">›</button>
     </div>
-    <div class="legende"><span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu <span class="k ev">📌</span> jour de l'éval</div>
+    <div class="legende">${D.edt_jours ? `<a class="btn petit" href="../emploi-du-temps/">✏️ Modifier mon emploi du temps</a>` : ""}<span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu <span class="k ev">📌</span> jour de l'éval</div>
     <div class="semaine" id="grille">${colonnes}</div>`;
 
   if (semaine === 0){

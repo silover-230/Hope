@@ -18,7 +18,8 @@ from zoneinfo import ZoneInfo
 from . import ia, notifs
 from .coffre import chiffrer, dechiffrer
 from .ed_client import EcoleDirecte, EDError, MauvaisIdentifiants, QuestionDeSecuriteDemandee, b64decode_txt
-from .plan import construire_plan, heure_de_debut, placer_les_blocs, planifier_devoirs
+from .edt import EDTIndisponible, creneaux_du_jour, fenetres_devoirs, lire_depuis_supabase, type_de_semaine
+from .plan import construire_plan, heure_de_debut, placer_dans_creneaux, placer_les_blocs, planifier_devoirs
 
 PARIS = ZoneInfo("Europe/Paris")
 RACINE = Path(__file__).resolve().parent.parent
@@ -176,7 +177,13 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
             b["matiere"], b["pour"] = e["matiere"], e["date"]
     blocs = planifier_devoirs(donnees.get("devoirs", []), evals, today, config,
                               trop_tard_ce_soir=now.time() >= time(21, 0))
-    placer_les_blocs(evals, config, blocs)
+    jours_edt = donnees.get("edt_jours") or {}
+    if jours_edt:
+        # Ton emploi du temps décide : les blocs vont dans tes créneaux « Devoirs ».
+        fenetres = {d: fenetres_devoirs(items) for d, items in jours_edt.items() if d >= today.isoformat()}
+        placer_dans_creneaux(evals, blocs, fenetres, today, config, minute_actuelle=now.hour * 60 + now.minute)
+    else:
+        placer_les_blocs(evals, config, blocs)
     donnees["evals"] = evals
     donnees["blocs_devoirs"] = blocs
 
@@ -251,7 +258,8 @@ def rappels(donnees: dict, config: dict, sujet: str, lien: str | None, now: date
     if not blocs:
         return
 
-    h, m = map(int, heure_de_debut(today, config).split(":"))
+    heures = sorted(b["heure"] for b in blocs if b.get("heure"))
+    h, m = map(int, (heures[0] if heures else heure_de_debut(today, config)).split(":"))
     debut = datetime.combine(today, time(h, m), PARIS)
     hf, mf = map(int, config.get("fin_des_rappels", "21:30").split(":"))
     if not (debut <= now <= datetime.combine(today, time(hf, mf), PARIS)):
@@ -297,6 +305,27 @@ def rappels(donnees: dict, config: dict, sujet: str, lien: str | None, now: date
 
 
 # ---------------------------------------------------------------------------- principal
+def charger_emploi_du_temps(donnees: dict, secrets: dict, now: datetime) -> None:
+    """Lit ton emploi du temps (Supabase) et garde tes créneaux des 4 prochaines semaines."""
+    if not (secrets.get("edt_email") and secrets.get("edt_mdp")):
+        return
+    try:
+        etat = LIRE_EDT(secrets["edt_email"], secrets["edt_mdp"])
+    except (EDTIndisponible, Exception) as e:
+        print(f"Emploi du temps non lu : {e} (Hope garde la dernière version)")
+        donnees.setdefault("edt_info", {})["erreur"] = str(e)
+        return
+    today = now.date()
+    donnees["edt_jours"] = {(today + timedelta(days=i)).isoformat():
+                            creneaux_du_jour(etat, today + timedelta(days=i), today) for i in range(28)}
+    donnees["edt_info"] = {"lu": now.isoformat(timespec="minutes"), "semaine": type_de_semaine(etat, today, today),
+                           "erreur": None}
+    print(f"Emploi du temps lu (semaine « {donnees['edt_info']['semaine']} »).")
+
+
+LIRE_EDT = lire_depuis_supabase  # remplaçable dans les tests
+
+
 class SourceCahier:
     """Le cahier de texte déposé par le Mac, présenté comme École Directe pour synchroniser()."""
 
@@ -362,6 +391,7 @@ def main() -> int:
     donnees["ntfy"] = sujet
 
     forcer = os.environ.get("HOPE_FORCER") == "1"
+    charger_emploi_du_temps(donnees, secrets, now)
 
     def signaler(msg: str, titre: str = "Hope n'arrive pas à lire ton cahier de texte 😕") -> None:
         print(msg)

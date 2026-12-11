@@ -5,6 +5,7 @@ le chiffre avec ton code Hope et l'envoie dans ton dépôt GitHub. GitHub s'occu
     python -m hope.mac installer   # une seule fois (le script installer.sh le lance pour toi)
     python -m hope.mac synchro     # lancé tout seul toutes les heures par macOS (launchd)
     python -m hope.mac etat        # pour voir où en est Hope
+    python -m hope.mac edt         # brancher ton appli emploi du temps
 
 Tes secrets (mot de passe École Directe, code Hope, clé GitHub) sont rangés dans le
 TROUSSEAU de ton Mac, jamais dans un fichier.
@@ -333,7 +334,7 @@ def installer() -> int:
     print("   🔒 Tout est rangé dans le trousseau de ton Mac.")
 
     print("\n4/4 — On branche GitHub")
-    ok_secret = gh.ecrire_secret("HOPE_SECRETS", json.dumps({"code": code, "ntfy": sujet}))
+    ok_secret = gh.ecrire_secret("HOPE_SECRETS", json.dumps(secret_github(code, sujet)))
     print("   ✅ Secret HOPE_SECRETS créé" if ok_secret else
           "   ⚠️  Je n'ai pas pu créer le secret : ajoute-le à la main (voir README), avec :\n      "
           + json.dumps({"code": code, "ntfy": sujet}))
@@ -346,6 +347,45 @@ def installer() -> int:
     print(f"\n📱 Dernière chose : dans l'appli ntfy sur ton iPhone, abonne-toi au sujet :\n      {sujet}")
     print(f"🌐 Ton site Hope : https://{depot.split('/')[0].lower()}.github.io/{depot.split('/')[1]}/  (code : ton code Hope)")
     print("=" * 64 + "\n")
+    return 0
+
+
+def secret_github(code: str, sujet: str) -> dict:
+    """Ce que GitHub reçoit : ton code Hope, ton sujet ntfy et (si branché) ta connexion d'emploi du temps.
+    Jamais ton mot de passe École Directe."""
+    s = {"code": code, "ntfy": sujet}
+    if trousseau_lire("edt_email") and trousseau_lire("edt_mdp"):
+        s.update({"edt_email": trousseau_lire("edt_email"), "edt_mdp": trousseau_lire("edt_mdp")})
+    return s
+
+
+def brancher_emploi_du_temps() -> int:
+    """Donne à Hope la connexion de ton appli emploi du temps (Supabase)."""
+    from .edt import EDTIndisponible, lire_depuis_supabase
+    print("\n🗓️  Brancher ton emploi du temps sur Hope\n")
+    code, sujet, jeton, depot = (trousseau_lire(k) for k in ("code", "ntfy", "github", "depot"))
+    if not all([code, sujet, jeton, depot]):
+        print("❌ Hope n'est pas encore installé sur ce Mac : fais d'abord l'installation.")
+        return 1
+    email = input("   L'adresse mail de ton appli emploi du temps : ").strip()
+    print("   ⚠️  Le mot de passe va s'afficher en clair pour que tu puisses le relire.")
+    mdp = input("   Son mot de passe : ").strip()
+    try:
+        etat = lire_depuis_supabase(email, mdp)
+    except EDTIndisponible as e:
+        print(f"❌ {e}. Vérifie l'adresse et le mot de passe (ceux de ton appli emploi du temps) et relance.")
+        return 1
+    nb = sum(len(j) for j in (etat.get("weeks") or {}).get(etat.get("week") or "paire", []))
+    print(f"   ✅ Emploi du temps trouvé ! Semaine affichée : « {etat.get('week')} », {nb} créneaux.")
+    trousseau_ecrire("edt_email", email)
+    trousseau_ecrire("edt_mdp", mdp)
+    gh = GitHub(depot, jeton)
+    if not gh.ecrire_secret("HOPE_SECRETS", json.dumps(secret_github(code, sujet))):
+        print("❌ Je n'ai pas pu mettre à jour le secret GitHub (la clé GitHub a-t-elle la permission Secrets ?).")
+        return 1
+    gh.lancer_hope()
+    print("   ✅ C'est branché ! Dans quelques minutes, « Ma semaine » affichera ta journée entière,")
+    print("      et Hope rangera ton travail dans tes créneaux « Devoirs ».\n")
     return 0
 
 
@@ -372,6 +412,8 @@ def main(argv=None) -> int:
         return synchro(forcer="--maintenant" in argv)
     if cmd == "etat":
         return etat()
+    if cmd == "edt":
+        return brancher_emploi_du_temps()
     print(__doc__)
     return 1
 

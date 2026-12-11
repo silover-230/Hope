@@ -146,3 +146,57 @@ def placer_les_blocs(evals: list[dict], config: dict, devoirs_blocs: list[dict] 
         for b in blocs:
             b["heure"] = t.strftime("%H:%M")
             t += timedelta(minutes=b["minutes"] + pause)
+
+
+def _hhmm(m: int) -> str:
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres: dict[str, list[tuple[int, int]]],
+                         aujourd_hui: date, config: dict, minute_actuelle: int | None = None) -> None:
+    """Range chaque bloc dans un créneau « Devoirs » de l'emploi du temps.
+
+    Ordre d'essai pour un bloc : son jour prévu, puis les jours d'avant (jusqu'à aujourd'hui),
+    puis les jours d'après (jusqu'à la veille de l'éval / du rendu). Un jour sans créneau
+    « Devoirs » (jour vide = journée prise) ne reçoit rien. Si vraiment rien ne rentre, le bloc
+    reste sur son jour prévu, marqué « en_plus », juste après le dernier créneau.
+    """
+    pause = int(config.get("pause_entre_blocs", 5))
+    libre: dict[str, list[list[int]]] = {d: [[a, b] for a, b in f] for d, f in fenetres.items()}
+    t0 = aujourd_hui.isoformat()
+    if minute_actuelle is not None and t0 in libre:  # aujourd'hui : on ne place rien dans le passé
+        libre[t0] = [[max(a, minute_actuelle), b] for a, b in libre[t0] if b - max(a, minute_actuelle) >= 10]
+
+    tous = [(ev["date"], 0, b) for ev in evals for b in ev.get("plan", [])] + [(b["pour"], 1, b) for b in devoirs_blocs]
+    tous.sort(key=lambda x: (x[0], x[2]["date"], x[1]))
+
+    def essayer(jour: str, b: dict) -> bool:
+        for f in libre.get(jour, []):
+            if f[1] - f[0] >= b["minutes"]:
+                b["date"], b["heure"], b["fin"] = jour, _hhmm(f[0]), _hhmm(f[0] + b["minutes"])
+                b.pop("en_plus", None)
+                f[0] += b["minutes"] + pause
+                return True
+        return False
+
+    debordement: dict[str, int] = {}
+    for limite, _, b in tous:
+        prevu = date.fromisoformat(b["date"])
+        dernier = date.fromisoformat(limite) - timedelta(days=1)
+        ordre = [prevu - timedelta(days=k) for k in range((prevu - aujourd_hui).days + 1)]
+        ordre += [prevu + timedelta(days=k) for k in range(1, (dernier - prevu).days + 1)]
+        if any(essayer(j.isoformat(), b) for j in ordre if j >= aujourd_hui):
+            continue
+        # rien ne rentre : sur son jour prévu, après le dernier créneau (ou à 18h)
+        jour = max(prevu, aujourd_hui).isoformat()
+        if not fenetres.get(jour):
+            # jour pris (aucun créneau Devoirs) : on déborde plutôt sur le jour possible le plus proche
+            possibles = [j for j in ordre if j >= aujourd_hui and fenetres.get(j.isoformat())]
+            if possibles:
+                jour = possibles[0].isoformat()
+        if jour not in debordement:
+            fins = [f[1] for f in fenetres.get(jour, [])]
+            debordement[jour] = max(fins) if fins else 18 * 60
+        depart = debordement[jour]
+        debordement[jour] += b["minutes"] + pause
+        b["date"], b["heure"], b["fin"], b["en_plus"] = jour, _hhmm(depart), _hhmm(depart + b["minutes"]), True

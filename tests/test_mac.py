@@ -147,4 +147,13 @@ os.environ["HOPE_MAINTENANT"] = "2026-12-14T19:30"
 assert sync.main() == 0
 assert len([e for e in envoyees if "Mac" in e[0]]) == 1, envoyees
 print("5. Mac éteint longtemps -> un seul rappel « allume ton Mac » : OK")
+# ---- 6. brancher l'emploi du temps : le secret GitHub gagne la connexion Supabase (pas le mot de passe ED)
+from hope import edt as edt_mod
+edt_mod.lire_depuis_supabase = lambda email, mdp: {"week": "paire", "weeks": {"paire": [[{"s": 1050, "d": 90, "k": "v", "l": "Devoirs"}]] * 7}}
+entrees = iter(["siloe@exemple.fr", "motdepasse-edt"])
+builtins.input = lambda p="": (print(p, end=""), next(entrees))[1]
+assert mac.main(["edt"]) == 0
+sec = json.loads(gh.secrets["HOPE_SECRETS"])
+assert sec["edt_email"] == "siloe@exemple.fr" and sec["edt_mdp"] == "motdepasse-edt" and MDP not in json.dumps(sec)
+print("6. Emploi du temps branché (secret GitHub mis à jour, sans le mot de passe École Directe) : OK")
 print("Tout est vert ✅ (version Mac)")

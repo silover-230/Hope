@@ -1,0 +1,87 @@
+"""Test : Hope range le travail dans les créneaux « Devoirs » de l'emploi du temps,
+et ne met rien un jour mis en « Jour vide » (journée prise).
+
+    python -m tests.test_edt
+"""
+import json
+import os
+import shutil
+import tempfile
+from datetime import date, datetime
+from pathlib import Path
+
+os.environ["HOPE_SOURCE"] = "ed"
+os.environ["HOPE_MODE"] = "api"
+
+from hope import coffre, edt, notifs, sync
+from tests.faux_ecoledirecte import FauxED, brancher
+
+
+def it(debut, fin, k, nom):
+    h1, m1 = map(int, debut.split(":")); h2, m2 = map(int, fin.split(":"))
+    return {"s": h1 * 60 + m1, "d": (h2 * 60 + m2) - (h1 * 60 + m1), "k": k, "l": nom, "det": ""}
+
+
+SEMAINE = [  # lundi -> dimanche, comme dans l'appli
+    [it("8:00", "16:30", "c", "Cours"), it("17:30", "19:00", "v", "Devoirs"), it("19:30", "20:00", "r", "Dîner")],
+    [it("8:00", "14:00", "c", "Cours"), it("16:30", "18:00", "v", "Devoirs")],
+    [it("8:00", "13:00", "c", "Cours"), it("16:30", "18:00", "v", "Devoirs")],
+    [it("8:00", "17:30", "c", "Cours"), it("18:30", "19:30", "v", "Devoirs"), it("20:30", "21:00", "v", "Devoirs")],
+    [it("8:00", "13:00", "c", "Cours"), it("16:30", "18:00", "v", "Devoirs")],
+    [it("8:00", "12:00", "c", "Cours"), it("18:00", "19:30", "v", "Devoirs")],
+    [it("14:00", "16:00", "v", "Devoirs")],
+]
+AUJ = date(2026, 12, 10)  # jeudi
+LUNDI = "2026-12-07"
+etat = {"week": "paire", "weeks": {"paire": SEMAINE, "impaire": SEMAINE, "vac": [[it("17:00", "20:00", "v", "Devoirs de vacances")]] * 7},
+        # samedi 12 décembre : journée prise (Jour vide, avec juste « Tristan »)
+        "videOn": {f"{LUNDI}|5": True}, "jourVides": {f"{LUNDI}|5": [it("10:00", "23:00", "a", "Journée avec Tristan")]}}
+
+# ---- 1. lecture de l'emploi du temps
+assert edt.type_de_semaine({"week": "paire", "weeks": {}}, date(2026, 12, 17), AUJ) == "impaire"
+sam = edt.creneaux_du_jour(etat, date(2026, 12, 12), AUJ)
+assert [c["nom"] for c in sam] == ["Journée avec Tristan"] and not edt.fenetres_devoirs(sam)
+sam_suivant = edt.creneaux_du_jour(etat, date(2026, 12, 19), AUJ)   # le « jour vide » ne vaut que cette semaine
+assert edt.fenetres_devoirs(sam_suivant) == [(18 * 60, 19 * 60 + 30)]
+print("1. Lecture : semaine paire/impaire, samedi pris = aucun créneau Devoirs : OK")
+
+# ---- 2. synchro complète avec l'emploi du temps
+brancher(FauxED(AUJ))
+envoyees = []
+notifs.envoyer = lambda sujet, titre, msg, *a, **k: envoyees.append((titre, msg))
+notifs.a_commence_depuis = lambda *a: False
+sync.LIRE_EDT = lambda email, mdp: etat
+tmp = Path(tempfile.mkdtemp())
+sync.FICHIER_DONNEES = tmp / "data.enc.json"
+shutil.copy(Path(__file__).parent.parent / "config.json", tmp / "config.json")
+sync.FICHIER_CONFIG = tmp / "config.json"
+os.environ["HOPE_SECRETS"] = json.dumps({"identifiant": "x", "motdepasse": "MonMotDePasse&+é", "cn": "CN-ok", "cv": "CV-ok",
+                                         "code": "papillon42", "ntfy": "t", "edt_email": "s@x.fr", "edt_mdp": "m"})
+os.environ["HOPE_MAINTENANT"] = "2026-12-10T12:00"
+os.environ["HOPE_FORCER"] = "1"
+assert sync.main() == 0
+d = coffre.dechiffrer(json.loads(sync.FICHIER_DONNEES.read_text()), "papillon42")
+blocs = [b for e in d["evals"] for b in e["plan"]] + d["blocs_devoirs"]
+fen = {j: edt.fenetres_devoirs(items) for j, items in d["edt_jours"].items()}
+assert not [b for b in blocs if b["date"] == "2026-12-12"], "rien le samedi pris"
+for b in blocs:
+    if b.get("en_plus"):
+        continue
+    h, m = map(int, b["heure"].split(":")); deb = h * 60 + m
+    assert any(a <= deb and deb + b["minutes"] <= z for a, z in fen[b["date"]]), (b, fen[b["date"]])
+    assert b["date"] < b["pour"], b
+print(f"2. {len(blocs)} blocs, tous dans des créneaux Devoirs, aucun samedi : OK "
+      f"({sum(1 for b in blocs if b.get('en_plus'))} en plus faute de place)")
+for j in sorted({b['date'] for b in blocs})[:4]:
+    print("   ", j, [(b["heure"], b["matiere"], b["minutes"]) for b in sorted(blocs, key=lambda x: x["heure"]) if b["date"] == j])
+
+# ---- 3. le rappel du soir arrive à l'heure du premier créneau, pas avant
+envoyees.clear()
+os.environ.pop("HOPE_FORCER")
+premier = min(b["heure"] for b in blocs if b["date"] == "2026-12-10")
+os.environ["HOPE_MAINTENANT"] = "2026-12-10T18:00"
+assert sync.main() == 0 and not envoyees, (premier, envoyees)
+os.environ["HOPE_MAINTENANT"] = f"2026-12-10T{premier}"
+assert sync.main() == 0 and envoyees and "Ce soir" in envoyees[0][1], envoyees
+print(f"3. Rappel du soir à {premier} (début du 1er créneau Devoirs) : OK")
+print("Tout est vert ✅ (emploi du temps)")
