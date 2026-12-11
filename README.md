@@ -1,6 +1,6 @@
 # 🌈 Hope
 
-Hope lit ton cahier de texte École Directe toutes les heures et range ton travail dans un
+Hope lit ton cahier de texte École Directe toutes les heures (depuis ton Mac) et range ton travail dans un
 **emploi du temps de la semaine** :
 - ✏️ chaque **devoir** est placé dans un créneau **avant** le jour où il est à rendre
   (2 jours avant si possible), pas le jour même. Ce jour-là, tu vois juste « 📤 à rendre » ;
@@ -15,77 +15,68 @@ commences.
 ## Comment ça marche
 
 ```
-GitHub Actions (toutes les 30 min)
-  └─ hope/sync.py ──► navigateur invisible ──► vrai site École Directe : devoirs + évals
-        ├─ plan de révision (+ fiche si tu as une clé IA)
-        ├─ data.enc.json  (tes données, CHIFFRÉES avec ton code Hope)
-        └─ notifs ntfy ──► ton iPhone
+Ton Mac (toutes les heures, 7h-22h, quand il est allumé)
+  └─ hope/mac.py ──► vrai site École Directe, depuis ta connexion de maison
+        └─ cahier.enc.json (CHIFFRÉ avec ton code Hope) ──► ton dépôt GitHub
+GitHub Actions (toutes les 30 min, même Mac éteint)
+  └─ hope/sync.py ──► plans de révision, « Ma semaine », notifs + relances ntfy ──► ton iPhone
 GitHub Pages
   └─ index.html : le site Hope, qui déchiffre tes données sur ton téléphone
 ```
 
-Le dépôt est public, sinon GitHub Pages n'est pas gratuit. C'est pour ça que tes devoirs sont
-chiffrés : sans ton code Hope, personne ne peut les lire.
+Pourquoi le Mac ? École Directe refuse les connexions qui viennent de serveurs (comme ceux de
+GitHub) : elle répond « mot de passe invalide » même avec le bon. Depuis ta connexion de maison,
+ça marche. Ton Mac lit donc le cahier de texte, et GitHub fait tout le reste.
+
+Le dépôt est public, sinon GitHub Pages n'est pas gratuit. C'est pour ça que tout est chiffré :
+sans ton code Hope, personne ne peut lire tes devoirs. Ton mot de passe École Directe, lui,
+ne quitte jamais ton Mac : il est rangé dans le **trousseau** de macOS.
 
 ---
 
-## Installation (environ 20 minutes)
+## Installation (environ 15 minutes, une seule fois)
 
-### Étape 1 : créer le dépôt
-1. Sur GitHub : **New repository**, nom `hope`, coche **Public**, puis **Create repository**.
-2. Mets tous les fichiers de ce dossier dans le dépôt, y compris le dossier caché
-   `.github/workflows/hope.yml`. Si tu glisses les fichiers sur le site de GitHub et que ce
-   dossier n'apparaît pas, crée-le à la main : **Add file → Create new file**, tape
-   `.github/workflows/hope.yml` comme nom, puis colle le contenu du fichier.
-3. **Settings → Pages** : Source = *Deploy from a branch*, Branch = `main`, dossier `/ (root)`, puis **Save**.
+### Étape 1 : la clé GitHub
+Elle permet à ton Mac d'envoyer ton cahier de texte dans ton dépôt Hope, et **seulement** dans lui.
+1. Ouvre **github.com/settings/personal-access-tokens/new**
+2. **Token name** : `Hope` · **Expiration** : la plus longue possible (tu la renouvelleras dans un an)
+3. **Repository access** : *Only select repositories* → choisis **Hope**
+4. **Permissions → Repository permissions**, mets sur **Read and write** :
+   **Actions**, **Contents**, **Pages** et **Secrets**
+5. En bas : **Generate token**, puis **copie** la clé (elle commence par `github_pat_`).
+   Garde la page ouverte : GitHub ne la remontrera plus.
 
-### Étape 2 : la première connexion (la fameuse question de vérification)
-C'est toi qui la fais, une seule fois, dans un terminal en ligne fourni par GitHub :
-1. Dans ton dépôt : bouton vert **Code → onglet Codespaces → Create codespace on main**.
-2. Quand le terminal apparaît en bas, tape ces 3 lignes, une par une (Entrée après chacune) :
-   ```
-   pip install -r requirements.txt
-   python -m playwright install --with-deps chromium
-   python premiere_connexion.py
-   ```
-   La 2e ligne installe le navigateur invisible : elle prend 1 à 2 minutes.
-3. Donne ton identifiant (exactement comme sur le site, avec l'accent) et ton mot de passe
-   École Directe. Le mot de passe s'affiche en clair pour que tu puisses le relire.
-4. Choisis la bonne réponse à la question de vérification, puis invente ton **code Hope**
-   (c'est lui que tu taperas sur ton téléphone).
-5. Le script enregistre l'« appareil mémorisé » (chiffré) et l'envoie tout seul sur GitHub.
-   Il affiche ensuite une longue ligne qui commence par `{"identifiant"` : **copie-la en entier**.
-6. Ferme le codespace et supprime-le (github.com/codespaces → … → Delete). Il ne sert plus à rien.
+### Étape 2 : une commande dans le Terminal
+Ouvre le **Terminal** (Cmd + Espace → « Terminal »), colle cette ligne, puis **Entrée** :
+```
+curl -fsSL https://raw.githubusercontent.com/silover-230/Hope/main/installer.sh | bash
+```
+Le programme te demande, dans l'ordre :
+1. ta **clé GitHub** (colle-la, elle ne s'affiche pas) ;
+2. ton **identifiant** École Directe (avec l'accent) et ton **mot de passe** (affiché pour que tu
+   le relises) ;
+3. la **question de vérification**, si École Directe la pose (tape le numéro) ;
+4. ton **code Hope** : c'est lui que tu taperas sur ton téléphone pour ouvrir Hope.
 
-> Pourquoi ça marche alors que ça bloquait avant ? La page de connexion d'École Directe a un
-> système anti-robots : un programme qui imite seulement les requêtes se fait répondre
-> « mot de passe invalide », même avec le bon. Hope utilise donc un **vrai navigateur**
-> (invisible) qui remplit le vrai formulaire. Et grâce à « Se souvenir de cet appareil »,
-> la question de vérification n'est plus reposée aux synchros suivantes.
+Il fait ensuite tout seul : il range tes secrets dans le trousseau, crée le secret GitHub,
+active le site, envoie ton cahier de texte et programme le lancement automatique.
 
-### Étape 3 : le secret
-**Settings → Secrets and variables → Actions → New repository secret**
-- Name : `HOPE_SECRETS`
-- Secret : la longue ligne copiée à l'étape 2
-
-Ton mot de passe est dans ce secret : GitHub le garde chiffré et ne le montre plus jamais,
-même à toi. Ne le mets **jamais** dans un fichier du dépôt.
-
-### Étape 4 : les notifs sur ton iPhone
+### Étape 3 : les notifs sur ton iPhone
 1. Installe l'appli gratuite **ntfy** depuis l'App Store.
-2. **+** → tape le sujet affiché à la fin de l'étape 2 (il commence par `hope-`) → **Subscribe**.
+2. **+** → tape le sujet affiché à la fin de l'installation (il commence par `hope-`) → **Subscribe**.
 3. Autorise les notifications.
 
 Garde ce nom de sujet secret : n'importe qui qui le connaît pourrait lire tes notifs.
 
-### Étape 5 : premier lancement
-1. Onglet **Actions** → si GitHub demande d'activer les workflows, accepte.
-2. Clique sur **Hope** → **Run workflow** → **Run workflow**.
-3. Attends 2 à 3 minutes (rond vert ✅). Tu dois recevoir la notif « Hope est prêt ✨ ».
-4. Ouvre `https://TON-PSEUDO.github.io/hope/` sur ton iPhone, tape ton code Hope.
-5. Dans Safari : **Partager → Sur l'écran d'accueil**. Hope devient une icône arc-en-ciel 🌈
+### Étape 4 : le site sur ton iPhone
+1. Ouvre **https://silover-230.github.io/Hope/** dans Safari (attends 2-3 minutes après
+   l'installation, le temps que GitHub prépare tout), puis tape ton code Hope.
+2. **Partager → Sur l'écran d'accueil** : Hope devient une icône arc-en-ciel 🌈
 
----
+### Et après ?
+Rien ! Tant que ton Mac est allumé, Hope relit ton cahier de texte toutes les heures (7h-22h).
+Si ton Mac reste éteint plus de 2 jours, Hope te le dit gentiment sur ton téléphone.
+Pour voir où il en est : `~/Hope/.venv/bin/python -m hope.mac etat`
 
 ## La fiche de révision par IA (facultatif)
 
@@ -129,24 +120,25 @@ Si un prof annonce une éval seulement à l'oral, Hope ne peut pas la voir 😉
 ## Si ça bloque
 | Ce que tu vois | Quoi faire |
 |---|---|
-| Notif « redemande la question de vérification » | Refais l'étape 2, puis remplace le secret `HOPE_SECRETS`. Réutilise le même code Hope et colle ton ancien sujet ntfy quand le script le demande. |
-| Notif « refuse l'identifiant ou le mot de passe » | Tu as changé de mot de passe ? Refais l'étape 2. |
-| Lancement rouge ❌ dans Actions | Clique dessus : en bas de la page, **Artifacts → capture-ecole-directe** montre ce que voyait le navigateur invisible. Envoie-la à Claude. |
-| Le site dit « pas encore fait sa première synchro » | Onglet Actions : regarde si le dernier lancement est rouge, et clique dessus pour lire l'erreur. |
-| Plus aucune synchro après un long moment | GitHub coupe les tâches automatiques d'un dépôt public après 60 jours sans activité. Onglet Actions → Hope → **Enable workflow**. |
-| Le push échoue (erreur 403) | **Settings → Actions → General → Workflow permissions** : *Read and write permissions*. |
+| Notif « redemande la question de vérification » | Sur ton Mac, dans le Terminal : `~/Hope/.venv/bin/python -m hope.mac installer` |
+| Notif « refuse ton mot de passe » | Tu as changé de mot de passe ? Même commande que ci-dessus. |
+| Notif « Ton Mac n'a pas envoyé ton cahier » | Allume ton Mac un moment (connecté à internet). |
+| Rien ne bouge | Dans le Terminal : `~/Hope/.venv/bin/python -m hope.mac etat` et envoie le résultat à Claude. |
+| La clé GitHub a expiré (au bout d'un an) | Recrée-la (étape 1) et relance la commande de l'étape 2. |
 
 ## À savoir (honnêtement)
-- École Directe n'a **pas d'API officielle**. Hope imite l'appli mobile, comme Papillon ou
-  PyDirecte. Si École Directe change quelque chose, Hope peut casser jusqu'à ce qu'on le mette
-  à jour.
+- École Directe n'a **pas d'API officielle**. Hope se connecte au vrai site avec un navigateur
+  invisible, depuis ton Mac. Si École Directe change son site, Hope peut casser jusqu'à ce qu'on
+  le mette à jour.
+- Hope ne lit ton cahier de texte que quand ton Mac est **allumé** (et réveillé). Le reste
+  (plans, notifs, relances) continue Mac éteint, avec les dernières infos reçues.
 - Les lancements programmés de GitHub peuvent avoir quelques minutes de retard.
 - Les cases que tu coches dans Hope restent sur **ton** téléphone (elles ne remontent pas dans
   École Directe).
 
 ## Tester sans École Directe
 ```
-python -m tests.test_hope
+python -m tests.test_hope        # plans, notifs, relances (faux cahier de texte)
+python -m tests.test_navigateur  # connexion par le navigateur (faux site École Directe)
+python -m tests.test_mac         # version Mac de bout en bout (faux site + faux GitHub)
 ```
-Ça lance Hope sur un faux cahier de texte et vérifie la question de vérification, les plans,
-les notifs, les relances et les erreurs.

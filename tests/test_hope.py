@@ -1,6 +1,7 @@
 """Tests de Hope avec un faux École Directe : python -m tests.test_hope"""
 import json
 import os
+os.environ["HOPE_SOURCE"] = "ed"
 os.environ["HOPE_MODE"] = "api"  # ce test-ci utilise le faux serveur en requêtes directes
 import shutil
 import tempfile

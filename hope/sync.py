@@ -24,6 +24,7 @@ PARIS = ZoneInfo("Europe/Paris")
 RACINE = Path(__file__).resolve().parent.parent
 FICHIER_DONNEES = RACINE / "data.enc.json"
 FICHIER_CONFIG = RACINE / "config.json"
+FICHIER_CAHIER = RACINE / "cahier.enc.json"   # envoyé par le Mac (hope/mac.py)
 
 MOTS_EVAL = re.compile(
     r"(\b[ée]val(uation)?s?\b|\bcontr[ôo]les?\b|\binterro(gation)?s?\b|\bdevoirs? surveill[ée]s?\b"
@@ -46,7 +47,9 @@ def texte_brut(html_b64: str) -> str:
 def joli_nom(matiere: str) -> str:
     m = (matiere or "").strip().lower()
     corrections = {"mathematiques": "Maths", "physique-chimie": "Physique-chimie", "francais": "Français",
-                   "anglais lv1": "Anglais", "portugais lv2": "Portugais"}
+                   "anglais lv1": "Anglais", "portugais lv2": "Portugais", "option portugais": "Portugais",
+                   "svt": "SVT", "eps": "EPS", "creation design": "Création design", "culture design": "Culture design",
+                   "histoire-geographie": "Histoire-géo", "histoire geographie": "Histoire-géo"}
     return corrections.get(m, m[:1].upper() + m[1:]) or "Autre"
 
 
@@ -294,6 +297,19 @@ def rappels(donnees: dict, config: dict, sujet: str, lien: str | None, now: date
 
 
 # ---------------------------------------------------------------------------- principal
+class SourceCahier:
+    """Le cahier de texte déposé par le Mac, présenté comme École Directe pour synchroniser()."""
+
+    def __init__(self, cahier: dict):
+        self.cahier = cahier
+
+    def devoirs_a_venir(self) -> dict:
+        return self.cahier.get("a_venir") or {}
+
+    def jour(self, d: str) -> list:
+        return (self.cahier.get("jours") or {}).get(d) or []
+
+
 class _SansNavigateur:
     """Ancien mode (requêtes directes), gardé pour les tests : HOPE_MODE=api."""
 
@@ -328,7 +344,7 @@ def main() -> int:
     code = secrets.get("code")
     if not code:
         # Pas encore installé : on ne fait rien (et on n'affiche pas d'erreur rouge toutes les 30 min).
-        print("HOPE_SECRETS pas encore créé : fais la première connexion (étape 2 du README). Rien à faire pour l'instant.")
+        print("HOPE_SECRETS pas encore créé : fais l'installation sur ton Mac (README). Rien à faire pour l'instant.")
         return 0
     sujet = secrets.get("ntfy", "")
     config = charger_json(FICHIER_CONFIG, {})
@@ -345,38 +361,67 @@ def main() -> int:
     donnees.setdefault("ntfy", sujet)
     donnees["ntfy"] = sujet
 
-    dernier = donnees.get("dernier_essai")
     forcer = os.environ.get("HOPE_FORCER") == "1"
-    h_min, h_max = config.get("synchro_entre", [6, 22])
-    due = not dernier or now - datetime.fromisoformat(dernier) >= timedelta(minutes=int(config.get("synchro_toutes_les_minutes", 55)))
-    if forcer or (h_min <= now.hour <= h_max and due):
-        donnees["dernier_essai"] = now.isoformat(timespec="minutes")
-        try:
-            with ouvrir_ecoledirecte(secrets, donnees) as ed:
-                ed.login(secrets.get("motdepasse", ""))
-                nouvelles = synchroniser(ed, donnees, config, now)
-                if hasattr(ed, "etat_a_garder"):
-                    donnees["navigateur"] = ed.etat_a_garder()  # garde « l'appareil mémorisé » à jour
-            prevenir_nouvelles(nouvelles, donnees, sujet, lien, now.date())
-            donnees["initialise"] = True
-            donnees["maj"] = now.isoformat(timespec="minutes")
-            donnees["erreur"] = None
-            print(f"Synchro OK : {len(donnees.get('devoirs', []))} devoirs, {len(donnees.get('evals', []))} évals,"
-                  f" {len(nouvelles)} nouvelle(s).")
-        except (QuestionDeSecuriteDemandee, MauvaisIdentifiants, EDError, Exception) as e:
-            if isinstance(e, QuestionDeSecuriteDemandee):
-                msg = "École Directe redemande la question de vérification : refais la « première connexion » (étape 2 du README)."
-            elif isinstance(e, MauvaisIdentifiants):
-                msg = "École Directe refuse l'identifiant ou le mot de passe : mets à jour le secret HOPE_SECRETS."
+
+    def signaler(msg: str, titre: str = "Hope n'arrive pas à lire ton cahier de texte 😕") -> None:
+        print(msg)
+        ancienne = donnees.get("erreur") or {}
+        donnees["erreur"] = {"message": msg, "depuis": ancienne.get("depuis") or now.isoformat(timespec="minutes"),
+                             "notifiee": ancienne.get("notifiee")}
+        if donnees["erreur"]["notifiee"] != now.date().isoformat():
+            notifs.envoyer(sujet, titre, msg, lien, ["warning"])
+            donnees["erreur"]["notifiee"] = now.date().isoformat()
+
+    def reussite(nouvelles: list[dict], quand: str) -> None:
+        prevenir_nouvelles(nouvelles, donnees, sujet, lien, now.date())
+        donnees["initialise"] = True
+        donnees["maj"] = quand
+        donnees["erreur"] = None
+        print(f"Synchro OK : {len(donnees.get('devoirs', []))} devoirs, {len(donnees.get('evals', []))} évals,"
+              f" {len(nouvelles)} nouvelle(s).")
+
+    if os.environ.get("HOPE_SOURCE", "mac") == "mac":
+        # Le Mac lit École Directe et dépose cahier.enc.json ; ici on fait les plans et les notifs.
+        cahier = None
+        boite_c = charger_json(FICHIER_CAHIER, None)
+        if boite_c and boite_c.get("ct"):
+            try:
+                cahier = dechiffrer(boite_c, code)
+            except Exception:
+                signaler("Le cahier envoyé par ton Mac ne s'ouvre pas avec ton code Hope : relance l'installation sur le Mac.")
+        if cahier and (forcer or cahier.get("genere") != donnees.get("cahier_genere")):
+            donnees["cahier_genere"] = cahier.get("genere")
+            if cahier.get("erreur"):
+                signaler(cahier["erreur"], "Hope a besoin de toi sur ton Mac 💻")
             else:
-                msg = f"Problème avec École Directe : {e}"
-            print(msg)
-            ancienne = donnees.get("erreur") or {}
-            donnees["erreur"] = {"message": msg, "depuis": ancienne.get("depuis") or now.isoformat(timespec="minutes"),
-                                 "notifiee": ancienne.get("notifiee")}
-            if donnees["erreur"]["notifiee"] != now.date().isoformat():
-                notifs.envoyer(sujet, "Hope n'arrive pas à lire ton cahier de texte 😕", msg, lien, ["warning"])
-                donnees["erreur"]["notifiee"] = now.date().isoformat()
+                try:
+                    reussite(synchroniser(SourceCahier(cahier), donnees, config, now), cahier.get("genere"))
+                except Exception as e:
+                    signaler(f"Problème en lisant le cahier envoyé par ton Mac : {e}")
+        if cahier and not cahier.get("erreur") and cahier.get("genere"):
+            age = now - datetime.fromisoformat(cahier["genere"]).replace(tzinfo=PARIS)
+            if age > timedelta(hours=int(config.get("alerte_mac_heures", 48))):
+                signaler(f"Ton Mac n'a pas envoyé ton cahier de texte depuis {age.days} jour(s) : allume-le un moment "
+                         "pour que Hope se mette à jour 💻", "Hope attend des nouvelles de ton Mac")
+    else:
+        dernier = donnees.get("dernier_essai")
+        h_min, h_max = config.get("synchro_entre", [6, 22])
+        due = not dernier or now - datetime.fromisoformat(dernier) >= timedelta(minutes=int(config.get("synchro_toutes_les_minutes", 55)))
+        if forcer or (h_min <= now.hour <= h_max and due):
+            donnees["dernier_essai"] = now.isoformat(timespec="minutes")
+            try:
+                with ouvrir_ecoledirecte(secrets, donnees) as ed:
+                    ed.login(secrets.get("motdepasse", ""))
+                    nouvelles = synchroniser(ed, donnees, config, now)
+                    if hasattr(ed, "etat_a_garder"):
+                        donnees["navigateur"] = ed.etat_a_garder()
+                reussite(nouvelles, now.isoformat(timespec="minutes"))
+            except QuestionDeSecuriteDemandee:
+                signaler("École Directe redemande la question de vérification : refais la « première connexion ».")
+            except MauvaisIdentifiants:
+                signaler("École Directe refuse l'identifiant ou le mot de passe.")
+            except Exception as e:
+                signaler(f"Problème avec École Directe : {e}")
 
     replanifier(donnees, config, now)
     rappels(donnees, config, sujet, lien, now)

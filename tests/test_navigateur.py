@@ -13,6 +13,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+os.environ["HOPE_SOURCE"] = "ed"
 os.environ["HOPE_MODE"] = "navigateur"
 os.environ.setdefault("HOPE_DELAI_MS", "20000")
 
