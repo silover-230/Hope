@@ -18,10 +18,11 @@ from dataclasses import dataclass
 import requests
 
 API = "https://api.ecoledirecte.com/v3"
-ED_VERSION = os.environ.get("ED_VERSION", "8.1.0")
+# Même version et même format que le site www.ecoledirecte.com (observé le 11/12/2026).
+ED_VERSION = os.environ.get("ED_VERSION", "4.104.7")
 USER_AGENT = os.environ.get("ED_USER_AGENT") or (
-    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 "
-    "(KHTML, like Gecko) Version/26.5.2 Mobile/15E148 Safari/604.1"
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+    "Chrome/142.0.0.0 Safari/537.36"
 )
 DEBUG = os.environ.get("HOPE_DEBUG") == "1"
 
@@ -89,20 +90,20 @@ class EcoleDirecte:
 
     # ------------------------------------------------------------------ bas niveau
     def _post(self, path: str, body: dict | None = None, auth: bool = False) -> dict:
-        h = {"Content-Type": "application/x-www-form-urlencoded"}
+        h = {"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json, text/plain, */*"}
         if self.token:
             h["X-Token"] = self.token
+        if self.token_2fa:
+            h["2FA-Token"] = self.token_2fa
         if auth:
-            if self.token_2fa:
-                h["2FA-Token"] = self.token_2fa
             if self.gtk:
                 h["X-GTK"] = self.gtk
                 h["Cookie"] = f"GTK={self.gtk}"
         sep = "&" if "?" in path else "?"
         url = f"{API}{path}{sep}v={ED_VERSION}"
-        # Les accents partent en \u00e9 dans le JSON : c'est avec ce format qu'École Directe
-        # a reconnu l'identifiant (en UTF-8 brut, il ne le reconnaissait plus).
-        data = "data=" + urllib.parse.quote(json.dumps(body or {}), safe="-_.!~*'()")
+        # Exactement comme le site : « data= » suivi du JSON tel quel (accents en UTF-8),
+        # SANS encodage d'URL. C'est l'encodage d'URL qui faisait refuser l'identifiant.
+        data = ("data=" + json.dumps(body or {}, ensure_ascii=False)).encode("utf-8")
         r = self.http.post(url, data=data, headers=h, timeout=30)
         try:
             payload = r.json()
@@ -152,10 +153,10 @@ class EcoleDirecte:
 
     # ------------------------------------------------------------------ connexion
     def _corps_login(self, motdepasse: str) -> dict:
-        corps = {"isReLogin": False, "identifiant": self.identifiant, "motdepasse": motdepasse,
-                 "sesouvenirdemoi": True, "uuid": self.uuid, "fa": []}
+        corps = {"identifiant": self.identifiant, "motdepasse": motdepasse, "isReLogin": False,
+                 "uuid": "", "fa": []}
         if self.cn and self.cv:
-            corps.update({"cn": self.cn, "cv": self.cv, "fa": [{"cn": self.cn, "cv": self.cv}]})
+            corps.update({"cn": self.cn, "cv": self.cv, "fa": [{"cn": self.cn, "cv": self.cv, "uniq": False}]})
         return corps
 
     def login(self, motdepasse: str) -> Compte:
