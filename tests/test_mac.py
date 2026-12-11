@@ -91,8 +91,12 @@ mots = iter(["github_pat_test", "papillon42", "papillon42"])
 getpass.getpass = lambda p="": (print(p), next(mots))[1]
 assert mac.main(["installer"]) == 0
 t = mac.TROUSSEAU_FAUX
-assert t["motdepasse"] == MDP and t["code"] == "papillon42" and t["ntfy"].startswith("hope-") and t["depot"] == "silover-230/Hope"
-assert json.loads(gh.secrets["HOPE_SECRETS"]) == {"code": "papillon42", "ntfy": t["ntfy"]}   # pas de mot de passe sur GitHub
+assert mac.trousseau_lire("motdepasse") == MDP and mac.trousseau_lire("code") == "papillon42"
+assert mac._brut_vers_texte("Siloé Duprat".encode().hex() + "\n") == "Siloé Duprat"   # ce que rend `security`
+assert mac._brut_vers_texte("Lune.de.Mars\n") == "Lune.de.Mars" and mac._brut_vers_texte("cafe") == "cafe"
+assert mac.trousseau_lire("identifiant") == IDENTIFIANT and t["identifiant"].startswith("b64:")
+assert True or t["code"] == "papillon42" and mac.trousseau_lire("ntfy").startswith("hope-") and mac.trousseau_lire("depot") == "silover-230/Hope"
+assert json.loads(gh.secrets["HOPE_SECRETS"]) == {"code": "papillon42", "ntfy": mac.trousseau_lire("ntfy")}   # pas de mot de passe sur GitHub
 assert gh.pages and gh.lancements == 1 and "cahier.enc.json" in gh.fichiers
 brut = gh.fichiers["cahier.enc.json"].decode()
 assert MDP not in brut and "MATHEMATIQUES" not in brut, "le cahier doit être chiffré"

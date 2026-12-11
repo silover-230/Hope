@@ -60,7 +60,24 @@ def log(msg: str) -> None:
 
 
 # ---------------------------------------------------------------------------- trousseau
+def _brut_vers_texte(sortie: str) -> str:
+    """`security … -w` rend en HEXADÉCIMAL un texte qui contient un accent (« Siloé » -> 53696c6fc3a9…).
+    On le reconvertit, et on décode le format « b64: » qu'utilise Hope pour écrire."""
+    v = sortie.rstrip("\n")
+    if v.startswith("b64:"):
+        return base64.b64decode(v[4:]).decode("utf-8")
+    if len(v) >= 2 and len(v) % 2 == 0 and all(c in "0123456789abcdef" for c in v):
+        try:
+            t = bytes.fromhex(v).decode("utf-8")
+            if not t.isascii():
+                return t
+        except ValueError:
+            pass
+    return v
+
+
 def trousseau_ecrire(cle: str, valeur: str) -> None:
+    valeur = "b64:" + base64.b64encode(valeur.encode("utf-8")).decode("ascii")  # sûr même avec des accents
     if TROUSSEAU_FAUX is not None:
         TROUSSEAU_FAUX[cle] = valeur
         return
@@ -70,10 +87,11 @@ def trousseau_ecrire(cle: str, valeur: str) -> None:
 
 def trousseau_lire(cle: str) -> str | None:
     if TROUSSEAU_FAUX is not None:
-        return TROUSSEAU_FAUX.get(cle)
+        v = TROUSSEAU_FAUX.get(cle)
+        return _brut_vers_texte(v) if v is not None else None
     r = subprocess.run(["security", "find-generic-password", "-a", cle, "-s", SERVICE, "-w"],
                        capture_output=True, text=True)
-    return r.stdout.rstrip("\n") if r.returncode == 0 else None
+    return _brut_vers_texte(r.stdout) if r.returncode == 0 else None
 
 
 def notif_mac(titre: str, message: str) -> None:
