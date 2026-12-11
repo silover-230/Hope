@@ -206,11 +206,24 @@ class EcoleDirecteNavigateur:
             entetes["X-Token"] = self.token
         if self.token_2fa:
             entetes["2FA-Token"] = self.token_2fa
-        res = self.page.evaluate(
-            """async ([url, entetes]) => {
-                 const r = await fetch(url, {method: 'POST', credentials: 'include', headers: entetes, body: 'data={}'});
-                 return {texte: await r.text(), token: r.headers.get('x-token')};
-               }""", [url, entetes])
+        self._attendre_page_prete()
+        res = {}
+        for essai in range(1, 4):
+            res = self.page.evaluate(
+                """async ([url, entetes]) => {
+                     try {
+                       const r = await fetch(url, {method: 'POST', credentials: 'include', headers: entetes, body: 'data={}'});
+                       return {texte: await r.text(), token: r.headers.get('x-token'), statut: r.status};
+                     } catch (e) { return {erreur: String(e)}; }
+                   }""", [url, entetes])
+            if "erreur" not in res:
+                break
+            _log(f"{chemin.split('?')[0]} -> essai {essai} raté ({res['erreur']}), page {self.page.url}, "
+                 f"jeton {'oui' if self.token else 'NON'}, version {self.version or 'inconnue'}")
+            self.page.wait_for_timeout(2000 * essai)
+        if "erreur" in res:
+            self._capture()
+            raise EDError(f"Lecture du cahier de texte impossible ({res['erreur']}).")
         if res.get("token"):
             self.token = res["token"]
         try:
@@ -219,6 +232,23 @@ class EcoleDirecteNavigateur:
             raise EDError(f"Réponse illisible pour {chemin.split('?')[0]}.")
         _log(f"{chemin.split('?')[0]} -> code {rep.get('code')}")
         return rep
+
+    def _attendre_page_prete(self) -> None:
+        """Après la connexion, le site change de page : on attend qu'il ait fini avant de lire."""
+        if getattr(self, "_page_prete", False):
+            return
+        p = self.page
+        try:
+            p.wait_for_url(lambda u: "/login" not in u, timeout=20000)
+        except Exception:
+            _log(f"la page est restée sur {p.url}")
+        try:
+            p.wait_for_load_state("networkidle", timeout=20000)
+        except Exception:
+            pass
+        p.wait_for_timeout(1500)
+        _log(f"page prête : {p.url}")
+        self._page_prete = True
 
     def devoirs_a_venir(self) -> dict[str, list[dict]]:
         rep = self._api(f"Eleves/{self.compte.id}/cahierdetexte.awp?verbe=get")
