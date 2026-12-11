@@ -252,7 +252,7 @@ def synchro(forcer: bool = False) -> int:
             garder_etat(ed.etat_a_garder())
     except QuestionDeSecuriteDemandee:
         cahier["erreur"] = ("École Directe redemande la question de vérification : sur ton Mac, ouvre le "
-                            "Terminal et tape  ~/Hope/.venv/bin/python -m hope.mac installer")
+                            "Terminal et tape  cd ~/Hope && .venv/bin/python -m hope.mac installer")
     except MauvaisIdentifiants:
         cahier["erreur"] = ("École Directe refuse ton mot de passe (tu l'as changé ?) : sur ton Mac, relance "
                             "l'installation pour le mettre à jour.")

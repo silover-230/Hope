@@ -57,5 +57,5 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 
 echo ""
 echo "✅ Hope est installé et se lancera tout seul toutes les heures (7h-22h), Mac allumé."
-echo "   Pour voir où il en est :  ~/Hope/.venv/bin/python -m hope.mac etat"
+echo "   Pour voir où il en est :  cd ~/Hope && .venv/bin/python -m hope.mac etat"
 echo ""

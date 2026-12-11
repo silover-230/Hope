@@ -76,7 +76,7 @@ Garde ce nom de sujet secret : n'importe qui qui le connaît pourrait lire tes n
 ### Et après ?
 Rien ! Tant que ton Mac est allumé, Hope relit ton cahier de texte toutes les heures (7h-22h).
 Si ton Mac reste éteint plus de 2 jours, Hope te le dit gentiment sur ton téléphone.
-Pour voir où il en est : `~/Hope/.venv/bin/python -m hope.mac etat`
+Pour voir où il en est : `cd ~/Hope && .venv/bin/python -m hope.mac etat`
 
 ## La fiche de révision par IA (facultatif)
 
@@ -120,10 +120,10 @@ Si un prof annonce une éval seulement à l'oral, Hope ne peut pas la voir 😉
 ## Si ça bloque
 | Ce que tu vois | Quoi faire |
 |---|---|
-| Notif « redemande la question de vérification » | Sur ton Mac, dans le Terminal : `~/Hope/.venv/bin/python -m hope.mac installer` |
+| Notif « redemande la question de vérification » | Sur ton Mac, dans le Terminal : `cd ~/Hope && .venv/bin/python -m hope.mac installer` |
 | Notif « refuse ton mot de passe » | Tu as changé de mot de passe ? Même commande que ci-dessus. |
 | Notif « Ton Mac n'a pas envoyé ton cahier » | Allume ton Mac un moment (connecté à internet). |
-| Rien ne bouge | Dans le Terminal : `~/Hope/.venv/bin/python -m hope.mac etat` et envoie le résultat à Claude. |
+| Rien ne bouge | Dans le Terminal : `cd ~/Hope && .venv/bin/python -m hope.mac etat` et envoie le résultat à Claude. |
 | La clé GitHub a expiré (au bout d'un an) | Recrée-la (étape 1) et relance la commande de l'étape 2. |
 
 ## À savoir (honnêtement)
