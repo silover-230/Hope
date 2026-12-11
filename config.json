@@ -1,0 +1,24 @@
+{
+  "debut_devoirs": {
+    "lundi": "17:50",
+    "mardi": "14:00",
+    "mercredi": "14:30",
+    "jeudi": "18:50",
+    "vendredi": "14:30",
+    "samedi": "10:30",
+    "dimanche": "15:00"
+  },
+  "minutes_par_bloc": 25,
+  "minutes_par_devoir": 25,
+  "devoirs_jours_avant": 2,
+  "minutes_max_par_soir": 100,
+  "pause_entre_blocs": 5,
+  "jours_d_avance": 7,
+  "horizon_jours": 28,
+  "seances_jours": 21,
+  "fin_des_rappels": "21:30",
+  "minutes_entre_relances": 30,
+  "relances_max": 6,
+  "synchro_entre": [6, 22],
+  "synchro_toutes_les_minutes": 55
+}

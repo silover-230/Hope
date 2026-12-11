@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#fff4d6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hope">
+<meta name="robots" content="noindex">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<title>Hope</title>
+<style>
+:root{
+  --fond:#fff4d6; --carte:#fffdf6; --encre:#3b2a33; --doux:#7a6470;
+  --framboise:#e0457b; --tomate:#f0563a; --orange:#ff9f43; --olive:#8aa635; --jaune:#ffd84d;
+  --ok:#7cc47f; --ok-fond:#dff3d8; --alerte:#ffd6a8;
+  --r-xl:32px; --r-l:24px; --r-m:18px;
+}
+*{box-sizing:border-box}
+html{background:var(--fond)}
+body{margin:0;font-family:"Nunito",ui-rounded,"SF Pro Rounded",system-ui,sans-serif;color:var(--encre);background:var(--fond);
+  font-size:17px;line-height:1.45;padding:env(safe-area-inset-top) 0 120px}
+button{font:inherit;color:inherit;cursor:pointer;border:0}
+.page{max-width:1180px;margin:0 auto;padding:18px 16px}
+.etroit{max-width:580px;margin:0 auto}
+h1{font-size:34px;font-weight:900;margin:6px 0 2px;letter-spacing:-.5px}
+h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
+.sous{color:var(--doux);font-weight:700;margin:0 4px}
+
+/* ---------- écran du code ---------- */
+#verrou{min-height:90vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.coffre{background:var(--carte);border:4px solid var(--encre);border-radius:var(--r-xl);padding:30px 24px;width:min(420px,100%);text-align:center;
+  box-shadow:0 8px 0 var(--encre)}
+.coffre .logo{width:84px;height:84px;border-radius:28px;margin:0 auto 10px;display:block}
+.coffre input{width:100%;font:inherit;font-size:20px;font-weight:800;text-align:center;padding:14px;border-radius:var(--r-m);
+  border:3px solid var(--encre);background:#fff;margin:16px 0 10px}
+.coffre input[type=checkbox]{width:24px;height:24px;margin:0;padding:0;accent-color:var(--framboise);flex:none}
+.coffre label{display:flex;gap:10px;align-items:center;justify-content:center;font-weight:700;color:var(--doux);font-size:15px}
+.gros-btn{display:block;width:100%;background:var(--framboise);color:#fff;font-weight:900;font-size:19px;padding:15px;border-radius:999px;
+  margin-top:16px;border:3px solid var(--encre);box-shadow:0 5px 0 var(--encre)}
+.gros-btn:active{transform:translateY(4px);box-shadow:0 1px 0 var(--encre)}
+#err{color:var(--tomate);font-weight:800;min-height:24px;margin-top:10px}
+
+/* ---------- haut ---------- */
+.haut{display:flex;align-items:center;gap:12px}
+.haut img{width:52px;height:52px;border-radius:18px}
+.etat{display:inline-flex;align-items:center;gap:8px;background:var(--ok-fond);border-radius:999px;padding:6px 14px;font-weight:800;font-size:14px;margin:10px 0 0}
+.etat.ko{background:var(--alerte)}
+.banniere{background:var(--alerte);border:3px solid var(--encre);border-radius:var(--r-l);padding:14px 16px;margin-top:14px;font-weight:700}
+
+/* ---------- onglets ---------- */
+.onglets{display:flex;gap:8px;margin:20px 0 4px;background:var(--carte);padding:6px;border-radius:999px;border:3px solid var(--encre)}
+.onglets button{flex:1;padding:11px 6px;border-radius:999px;font-weight:900;font-size:16px;background:transparent}
+.onglets button[aria-selected=true]{background:var(--jaune);box-shadow:inset 0 0 0 3px var(--encre)}
+
+/* ---------- prochain pas ---------- */
+.prochain{background:var(--framboise);color:#fff;border-radius:var(--r-xl);padding:22px;margin-top:18px;border:4px solid var(--encre);box-shadow:0 7px 0 var(--encre)}
+.prochain .etiq{font-weight:900;text-transform:uppercase;font-size:13px;letter-spacing:1px;opacity:.95}
+.prochain .quoi{font-size:23px;font-weight:900;line-height:1.25;margin:8px 0 6px}
+.prochain .info{font-weight:700}
+.prochain .actions{display:flex;gap:10px;margin-top:16px;flex-wrap:wrap}
+.btn{border-radius:999px;padding:11px 18px;font-weight:900;border:3px solid var(--encre);background:#fff;color:var(--encre);box-shadow:0 4px 0 var(--encre)}
+.btn:active{transform:translateY(3px);box-shadow:0 1px 0 var(--encre)}
+.btn.jaune{background:var(--jaune)}
+.btn.petit{padding:7px 13px;font-size:15px;box-shadow:0 3px 0 var(--encre)}
+.barre{height:16px;background:#ffd0df;border-radius:99px;overflow:hidden;border:3px solid var(--encre);margin-top:14px}
+.barre i{display:block;height:100%;background:var(--jaune);border-radius:99px;transition:width .4s}
+
+/* ---------- listes ---------- */
+.liste{display:flex;flex-direction:column;gap:10px}
+.item{display:flex;gap:12px;align-items:flex-start;background:var(--c,#eee);border-radius:var(--r-l);padding:13px 14px;border:3px solid var(--encre)}
+.item.fait{background:#ece7e0}
+.item.fait .tx{text-decoration:line-through;color:var(--doux)}
+.rond{flex:none;width:34px;height:34px;border-radius:50%;border:3px solid var(--encre);background:#fff;display:grid;place-items:center;font-weight:900;font-size:18px;margin-top:1px}
+.fait .rond{background:var(--ok)}
+.fait .rond::after{content:"✓"}
+.item .corps{flex:1;min-width:0}
+.item .meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:14px;font-weight:800}
+.pastille{background:#fff;border-radius:999px;padding:2px 10px;border:2px solid var(--encre)}
+.pastille.evb{background:var(--tomate);color:#fff}
+.tx{font-weight:700;margin-top:4px;white-space:pre-line;overflow-wrap:anywhere}
+.item .go{flex:none;align-self:center}
+.vide{background:var(--carte);border-radius:var(--r-l);padding:20px;text-align:center;font-weight:800;color:var(--doux);border:3px dashed #d9c9b8}
+
+/* ---------- évals ---------- */
+.eval{background:var(--c);border:4px solid var(--encre);border-radius:var(--r-xl);padding:18px;box-shadow:0 6px 0 var(--encre)}
+.eval + .eval{margin-top:18px}
+.eval .ligne{display:flex;align-items:center;gap:14px}
+.compte{flex:none;width:78px;height:78px;border-radius:26px;background:#fff;border:3px solid var(--encre);display:grid;place-items:center;text-align:center;line-height:1}
+.compte b{font-size:28px;font-weight:900;display:block}
+.compte small{font-weight:800;font-size:12px}
+.eval h3{margin:0;font-size:23px;font-weight:900}
+.eval .quand{font-weight:800}
+.eval .annonce{background:#fff;border-radius:var(--r-m);padding:10px 13px;margin-top:12px;font-weight:700;border:2px solid var(--encre);white-space:pre-line}
+.eval .boutons{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+.jour-plan{font-weight:900;margin:14px 4px 8px;font-size:15px}
+.jour-plan::first-letter{text-transform:uppercase}
+.eval .plan{margin-top:4px}
+.eval .plan .item{background:#fff}
+.eval .plan .item.fait{background:#ece7e0}
+
+/* ---------- fiche ---------- */
+#fiche{position:fixed;inset:0;background:var(--fond);overflow:auto;z-index:20;padding:env(safe-area-inset-top) 0 40px;display:none}
+#fiche.ouvert{display:block}
+.fermer{position:sticky;top:10px;float:right;margin:10px 14px 0 0;z-index:2}
+.notion{background:var(--c);border:3px solid var(--encre);border-radius:var(--r-l);padding:16px;margin-top:12px}
+.notion h4{margin:0 0 6px;font-size:19px;font-weight:900}
+.notion .ex{background:#fff;border-radius:var(--r-m);padding:9px 12px;margin-top:10px;font-weight:700;border:2px solid var(--encre)}
+.retenir{background:var(--jaune);border:4px solid var(--encre);border-radius:var(--r-xl);padding:16px 18px 10px;margin-top:16px}
+.retenir li{font-weight:800;margin-bottom:8px}
+.carte-quiz{width:100%;text-align:left;background:#fff;border:3px solid var(--encre);border-radius:var(--r-l);padding:15px 16px;margin-top:10px;font-weight:800}
+.carte-quiz .rep{display:none;margin-top:8px;color:var(--olive);font-weight:900}
+.carte-quiz.vue .rep{display:block}
+.carte-quiz .tape{font-size:13px;color:var(--doux);font-weight:700}
+.carte-quiz.vue .tape{display:none}
+.attention{background:var(--alerte);border-radius:var(--r-l);padding:13px 16px;margin-top:18px;font-weight:700;border:3px solid var(--encre)}
+
+/* ---------- minuteur ---------- */
+#minuteur{position:fixed;left:50%;bottom:calc(14px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100% - 24px));
+  background:var(--encre);color:#fff;border-radius:999px;padding:10px 12px 10px 10px;display:none;align-items:center;gap:12px;z-index:10;
+  box-shadow:0 6px 0 #00000033}
+#minuteur.actif{display:flex}
+.anneau{--p:0%;flex:none;width:56px;height:56px;border-radius:50%;display:grid;place-items:center;
+  background:conic-gradient(var(--jaune) var(--p),#ffffff33 0)}
+.anneau span{width:44px;height:44px;border-radius:50%;background:var(--encre);display:grid;place-items:center;font-size:20px}
+#mt{font-size:26px;font-weight:900;font-variant-numeric:tabular-nums}
+#ml{font-size:14px;font-weight:700;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#minuteur .btn{margin-left:auto;flex:none}
+#minuteur.fini{background:var(--olive)}
+/* ---------- semaine (emploi du temps) ---------- */
+.nav-sem{display:flex;align-items:center;gap:10px;margin:22px auto 12px;max-width:580px}
+.nav-sem h2{margin:0;flex:1;text-align:center;font-size:20px}
+.rond-nav{flex:none;width:46px;height:46px;border-radius:50%;background:#fff;border:3px solid var(--encre);font-size:20px;font-weight:900;box-shadow:0 3px 0 var(--encre)}
+.semaine{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(158px,46%);gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;
+  padding:4px 2px 14px;-webkit-overflow-scrolling:touch}
+@media (min-width:900px){.semaine{grid-auto-flow:row;grid-template-columns:repeat(7,1fr);overflow:visible}}
+.jour{scroll-snap-align:start;background:var(--carte);border:3px solid var(--encre);border-radius:var(--r-l);padding:8px;min-height:340px;display:flex;flex-direction:column;gap:8px}
+.jour.passe{opacity:.55}
+.jour .tete{text-align:center;border-radius:16px;padding:6px 4px;background:#f3e9d2;font-weight:900;line-height:1.15}
+.jour .tete small{display:block;font-weight:700;font-size:13px;color:var(--doux)}
+.jour.ajd{border-color:var(--framboise);box-shadow:0 0 0 3px var(--framboise)}
+.jour.ajd .tete{background:var(--jaune)}
+.marque{border-radius:12px;padding:4px 8px;font-size:13px;font-weight:900;border:2px solid var(--encre);background:#fff;line-height:1.25;text-align:left;width:100%}
+.marque.ev{background:var(--tomate);color:#fff}
+.case{position:relative;text-align:left;width:100%;background:var(--c);border:3px solid var(--encre);border-radius:18px;padding:8px 9px 9px;
+  min-height:calc(54px + var(--m) * 1.4px);display:flex;flex-direction:column;gap:3px}
+.case .h{font-size:13px;font-weight:900}
+.case .m{font-weight:900;font-size:15px;line-height:1.15;padding-right:26px}
+.case .k{font-size:12.5px;font-weight:800;background:#fff;border-radius:999px;padding:1px 8px;align-self:flex-start;border:2px solid var(--encre)}
+.case .k.rev{background:var(--encre);color:#fff}
+.case .t{font-size:13.5px;font-weight:700;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.case .coche{position:absolute;top:7px;right:7px;width:24px;height:24px;border-radius:50%;border:3px solid var(--encre);background:#fff;font-size:13px;display:grid;place-items:center;font-weight:900}
+.case.fait{background:#ece7e0}.case.fait .t,.case.fait .m{text-decoration:line-through;color:var(--doux)}
+.case.fait .coche{background:var(--ok)}
+.libre{margin:auto 0;text-align:center;color:var(--doux);font-weight:800;font-size:14px}
+.total{text-align:center;font-size:12.5px;font-weight:800;color:var(--doux);margin-top:auto}
+.legende{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;font-weight:800;color:var(--doux);margin:2px auto 0;max-width:580px}
+.legende .k{background:#fff;border:2px solid var(--encre);border-radius:999px;padding:1px 8px;color:var(--encre)}
+.legende .k.rev{background:var(--encre);color:#fff}
+.legende .k.ev{background:var(--tomate);color:#fff}
+/* ---------- détail d'un créneau ---------- */
+#detail{position:fixed;inset:0;background:#3b2a3366;z-index:15;display:none;align-items:flex-end;justify-content:center}
+#detail.ouvert{display:flex}
+#detail .feuille{background:var(--fond);width:min(580px,100%);border-radius:32px 32px 0 0;border:4px solid var(--encre);border-bottom:0;
+  padding:20px 18px calc(24px + env(safe-area-inset-bottom));max-height:85vh;overflow:auto}
+#detail h3{font-size:24px;font-weight:900;margin:8px 0 4px}
+#detail .boutons{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.prochain.compact{margin:18px auto 0;max-width:580px;padding:16px 18px}
+.prochain.compact .quoi{font-size:20px}
+.pied{text-align:center;margin-top:30px;color:var(--doux);font-weight:700;font-size:14px}
+.pied button{background:none;text-decoration:underline;color:var(--doux);font-weight:800}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+
+<div id="verrou">
+  <form class="coffre" id="form-code" autocomplete="off">
+    <img class="logo" src="icon.png" alt="">
+    <h1>Hope</h1>
+    <p class="sous">Tes devoirs, tes évals et tes plans de révision, rien que pour toi.</p>
+    <input id="code" type="password" placeholder="Ton code Hope" aria-label="Ton code Hope" autocomplete="current-password">
+    <label><input type="checkbox" id="garder" checked> Se souvenir sur cet appareil</label>
+    <button class="gros-btn" type="submit">Ouvrir ✨</button>
+    <div id="err" role="alert"></div>
+  </form>
+</div>
+
+<main class="page" id="app" hidden>
+  <div class="etroit">
+  <div class="haut">
+    <img src="icon.png" alt="">
+    <div>
+      <h1>Hope</h1>
+      <div id="etat" class="etat"></div>
+    </div>
+  </div>
+  <div id="banniere" class="banniere" hidden></div>
+
+  <nav class="onglets" role="tablist">
+    <button role="tab" data-vue="semaine" aria-selected="true">Ma semaine</button>
+    <button role="tab" data-vue="evals" aria-selected="false">Évals</button>
+    <button role="tab" data-vue="devoirs" aria-selected="false">Devoirs</button>
+  </nav>
+
+  </div>
+  <section id="vue-semaine"></section>
+  <section id="vue-evals" class="etroit" hidden></section>
+  <section id="vue-devoirs" class="etroit" hidden></section>
+
+  <p class="pied">Hope lit ton cahier de texte toutes les heures.<br><button id="oublier">Oublier mon code sur cet appareil</button></p>
+</main>
+
+<div id="detail" role="dialog" aria-modal="true"><div class="feuille" id="feuille"></div></div>
+<div id="fiche" role="dialog" aria-modal="true"></div>
+
+<div id="minuteur" role="timer">
+  <div class="anneau" id="anneau"><span>⏳</span></div>
+  <div style="min-width:0"><div id="mt">25:00</div><div id="ml"></div></div>
+  <button class="btn jaune petit" id="mstop">Stop</button>
+</div>
+
+<script>
+(() => {
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* stockage local, qui peut être indisponible : on ne plante jamais */
+const store = {
+  get(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+
+/* ---------- couleurs des matières (pleines, pas de transparence) ---------- */
+const COULEURS = [
+  [/math/i, "#ffab96"], [/physique|chimie/i, "#ffc98f"], [/fran/i, "#ffb3d1"], [/portug/i, "#d6ea86"],
+  [/design|cr[ée]a|arts?\b|atelier/i, "#a9dcf7"], [/anglais|english/i, "#cdbcf5"], [/svt|vie|bio/i, "#aee8bd"],
+  [/histoire|g[ée]o|h2|culture|philo/i, "#ffe27a"], [/eps|sport/i, "#9fe3dc"], [/espagnol|allemand|italien/i, "#f7c1a6"]
+];
+const RESERVE = ["#f9c6e0", "#c7e7a2", "#b9d7ff", "#ffd59e", "#d9c2f0", "#a6e6d3"];
+function couleur(m){
+  for (const [re, c] of COULEURS) if (re.test(m || "")) return c;
+  let h = 0; for (const ch of String(m)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return RESERVE[h % RESERVE.length];
+}
+
+/* ---------- dates ---------- */
+const auj = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+const iso = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const deIso = s => { const [y,m,d] = s.split("-").map(Number); return new Date(y, m-1, d); };
+const joursAvant = s => Math.round((deIso(s) - auj()) / 864e5);
+const dateLongue = s => deIso(s).toLocaleDateString("fr-FR", {weekday:"long", day:"numeric", month:"long"});
+function quand(s){
+  const n = joursAvant(s);
+  if (n === 0) return "aujourd'hui"; if (n === 1) return "demain"; if (n === 2) return "après-demain";
+  return dateLongue(s);
+}
+function depuis(t){
+  const min = Math.round((Date.now() - new Date(t)) / 6e4);
+  if (min < 2) return "à l'instant"; if (min < 60) return `il y a ${min} min`;
+  const h = Math.round(min / 60); if (h < 24) return `il y a ${h} h`;
+  return `le ${new Date(t).toLocaleDateString("fr-FR", {day:"numeric", month:"long"})}`;
+}
+
+/* ---------- déchiffrement (même méthode que le script : PBKDF2 + AES-GCM) ---------- */
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+async function dechiffrer(boite, code){
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+  const cle = await crypto.subtle.deriveKey({name:"PBKDF2", salt:b64(boite.sel), iterations:boite.iter, hash:"SHA-256"},
+    base, {name:"AES-GCM", length:256}, false, ["decrypt"]);
+  const clair = await crypto.subtle.decrypt({name:"AES-GCM", iv:b64(boite.iv)}, cle, b64(boite.ct));
+  return JSON.parse(new TextDecoder().decode(clair));
+}
+
+let D = null;                         // données déchiffrées
+let fait = store.get("hope-fait", {}); // cases cochées sur cet appareil
+
+async function ouvrir(code, garder){
+  $("#err").textContent = "";
+  let rep;
+  try { rep = await fetch("data.enc.json?t=" + Date.now(), {cache:"no-store"}); } catch { rep = null; }
+  if (!rep || !rep.ok){
+    $("#err").textContent = "Hope n'a pas encore fait sa première synchro. Lance-la depuis GitHub (onglet Actions), puis réessaie 🙂";
+    return false;
+  }
+  try { D = await dechiffrer(await rep.json(), code); }
+  catch { $("#err").textContent = "Code incorrect 🙈 Réessaie !"; return false; }
+  if (garder) store.set("hope-code", code);
+  $("#verrou").hidden = true; $("#app").hidden = false;
+  rendre();
+  return true;
+}
+
+$("#form-code").addEventListener("submit", e => { e.preventDefault(); ouvrir($("#code").value, $("#garder").checked); });
+$("#oublier").addEventListener("click", () => { store.del("hope-code"); location.reload(); });
+
+/* ---------- « j'ai commencé » : coupe les relances sur le téléphone ---------- */
+function jaiCommence(){
+  const k = "hope-ok-" + iso(auj());
+  if (store.get(k, false) || !D || !D.ntfy) return;
+  store.set(k, true);
+  fetch(`https://ntfy.sh/${encodeURIComponent(D.ntfy)}-ok`, {method:"POST", body:"ok"}).catch(() => {});
+}
+
+/* ---------- rendu ---------- */
+function tousLesBlocs(){
+  const out = [];
+  for (const e of D.evals || []) for (const b of e.plan || [])
+    out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
+  for (const b of D.blocs_devoirs || []) out.push({...b});
+  return out.sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
+}
+const estFait = id => !!fait[id];
+const jourCourt = s => deIso(s).toLocaleDateString("fr-FR", {weekday:"short", day:"numeric"});
+const labelBloc = b => b.type === "devoir" ? `devoir pour ${jourCourt(b.pour)}` : `révision · éval ${jourCourt(b.pour)}`;
+let semaine = 0;   // 0 = cette semaine, 1 = la suivante…
+
+function caseBloc(b){
+  const rev = b.type !== "devoir";
+  return `<button class="case ${estFait(b.id) ? "fait" : ""}" style="--c:${couleur(b.matiere)};--m:${b.minutes}" data-bloc="${esc(b.id)}">
+    <span class="coche">${estFait(b.id) ? "✓" : ""}</span>
+    <span class="h">${esc(b.heure || "")} · ${b.minutes} min</span>
+    <span class="m">${esc(b.matiere)}</span>
+    <span class="k ${rev ? "rev" : ""}">${rev ? "📚 " : "✏️ "}${esc(labelBloc(b))}</span>
+    <span class="t">${esc(b.tache)}</span>
+  </button>`;
+}
+
+function rendreSemaine(){
+  const t = auj(), tIso = iso(t);
+  const lundi = new Date(t); lundi.setDate(t.getDate() - ((t.getDay() + 6) % 7) + 7 * semaine);
+  const jours = [...Array(7)].map((_, k) => { const d = new Date(lundi); d.setDate(lundi.getDate() + k); return iso(d); });
+  const blocs = tousLesBlocs();
+
+  // le prochain pas (seulement sur la semaine en cours)
+  let haut = "";
+  if (semaine === 0){
+    const prochain = blocs.find(b => b.date === tIso && !estFait(b.id));
+    const restants = blocs.filter(b => b.date === tIso);
+    haut = prochain
+      ? `<div class="prochain compact">
+          <div class="etiq">Ton prochain pas · ${esc(prochain.heure || "")}</div>
+          <div class="quoi">${esc(prochain.matiere)} : ${esc(prochain.tache)}</div>
+          <div class="info">${esc(labelBloc(prochain))} · ${prochain.minutes} min</div>
+          <div class="actions">
+            <button class="btn jaune" data-go="${prochain.minutes}" data-label="${esc(prochain.matiere + " : " + prochain.tache)}">▶ Lancer ${prochain.minutes} min</button>
+            <button class="btn" data-coche="${esc(prochain.id)}">C'est fait ✓</button>
+          </div>
+          <div class="barre"><i style="width:${restants.filter(b => estFait(b.id)).length / restants.length * 100}%"></i></div>
+        </div>`
+      : `<div class="prochain compact" style="background:var(--olive)">
+          <div class="etiq">Aujourd'hui</div>
+          <div class="quoi">${blocs.some(b => b.date === tIso) ? "Tout est fait, bravo ! 🎉" : "Rien de prévu ce soir, profite ! 🌿"}</div></div>`;
+  }
+
+  const fin = deIso(jours[6]);
+  const titre = semaine === 0 ? "Cette semaine" : semaine === 1 ? "Semaine prochaine"
+    : `Semaine du ${lundi.toLocaleDateString("fr-FR", {day:"numeric", month:"long"})}`;
+  const colonnes = jours.map(j => {
+    const ici = blocs.filter(b => b.date === j);
+    const evals = (D.evals || []).filter(e => e.date === j);
+    const rendus = (D.devoirs || []).filter(d => d.date === j && !d.eval);
+    const total = ici.reduce((s, b) => s + b.minutes, 0);
+    const nom = deIso(j).toLocaleDateString("fr-FR", {weekday:"long"});
+    return `<div class="jour ${j === tIso ? "ajd" : ""} ${j < tIso ? "passe" : ""}" data-jour="${j}">
+      <div class="tete">${nom[0].toUpperCase() + nom.slice(1)}<small>${deIso(j).toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}${j === tIso ? " · aujourd'hui" : ""}</small></div>
+      ${evals.map(e => `<button class="marque ev" data-eval="${(D.evals||[]).indexOf(e)}">📌 Éval de ${esc(e.matiere)}</button>`).join("")}
+      ${rendus.map(d => `<div class="marque" ${d.fait_ed || estFait("dv-" + d.id) ? 'style="text-decoration:line-through;opacity:.6"' : ""}>📤 à rendre : ${esc(d.matiere)}</div>`).join("")}
+      ${ici.length ? ici.map(caseBloc).join("") : `<div class="libre">Libre 🌿</div>`}
+      ${total ? `<div class="total">${total} min de travail</div>` : ""}
+    </div>`;
+  }).join("");
+
+  $("#vue-semaine").innerHTML = haut +
+    `<div class="nav-sem">
+      <button class="rond-nav" data-sem="-1" aria-label="Semaine précédente" ${semaine <= 0 ? "disabled style='opacity:.35'" : ""}>‹</button>
+      <h2>${titre}<br><span class="sous" style="font-size:14px">${lundi.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})} → ${fin.toLocaleDateString("fr-FR", {day:"numeric", month:"short"})}</span></h2>
+      <button class="rond-nav" data-sem="1" aria-label="Semaine suivante">›</button>
+    </div>
+    <div class="legende"><span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu <span class="k ev">📌</span> jour de l'éval</div>
+    <div class="semaine" id="grille">${colonnes}</div>`;
+
+  if (semaine === 0){
+    const col = document.querySelector(`.jour[data-jour="${tIso}"]`);
+    if (col) { const g = $("#grille"); g.scrollLeft = Math.max(0, col.offsetLeft - g.offsetLeft - 4); }
+  }
+}
+
+/* ---------- détail d'un créneau ---------- */
+function ouvrirDetail(id){
+  const b = tousLesBlocs().find(x => x.id === id); if (!b) return;
+  const dv = b.type === "devoir" ? (D.devoirs || []).find(d => "dv-" + d.id === b.id) : null;
+  const iEval = b.type !== "devoir" ? (D.evals || []).findIndex(e => e.date === b.pour && e.matiere === b.matiere) : -1;
+  const ev = iEval >= 0 ? D.evals[iEval] : null;
+  $("#feuille").innerHTML = `
+    <div class="meta"><span class="pastille" style="background:${couleur(b.matiere)}">${esc(b.matiere)}</span>
+      <span>${esc(dateLongue(b.date))} · ${esc(b.heure || "")} · ${b.minutes} min</span></div>
+    <h3>${esc(b.tache)}</h3>
+    <div class="meta">${b.type === "devoir" ? `✏️ Devoir à rendre ${esc(quand(b.pour))}` : `📚 Révision pour l'éval ${esc(quand(b.pour))}`}</div>
+    ${dv && dv.texte ? `<div class="annonce" style="background:#fff;border:2px solid var(--encre);border-radius:18px;padding:10px 13px;margin-top:12px;font-weight:700;white-space:pre-line">${esc(dv.texte)}</div>` : ""}
+    ${dv && (dv.docs||[]).length ? `<div class="meta" style="margin-top:8px">📎 ${dv.docs.map(esc).join(", ")}</div>` : ""}
+    ${ev && ev.annonce ? `<div style="background:#fff;border:2px solid var(--encre);border-radius:18px;padding:10px 13px;margin-top:12px;font-weight:700;white-space:pre-line">${esc(ev.annonce)}</div>` : ""}
+    <div class="boutons">
+      <button class="btn jaune" data-go="${b.minutes}" data-label="${esc(b.matiere + " : " + b.tache)}">▶ Lancer ${b.minutes} min</button>
+      <button class="btn" data-coche="${esc(b.id)}">${estFait(b.id) ? "Pas encore fait ↺" : "C'est fait ✓"}</button>
+      ${ev ? (ev.fiche ? `<button class="btn" data-fiche="${iEval}">✨ Fiche</button>` : `<button class="btn" data-claude="${iEval}">✨ Fiche avec Claude</button>`) : ""}
+      <button class="btn" data-fermer>Fermer</button>
+    </div>`;
+  $("#detail").classList.add("ouvert");
+}
+function fermerDetail(){ $("#detail").classList.remove("ouvert"); }
+
+function itemBloc(b, avecMatiere = true){
+  return `<div class="item ${estFait(b.id) ? "fait" : ""}" style="--c:${couleur(b.matiere)}">
+    <button class="rond" data-coche="${b.id}" aria-label="Cocher"></button>
+    <div class="corps">
+      <div class="meta">${b.heure ? `<span>${esc(b.heure)}</span>` : ""}
+        ${avecMatiere ? `<span class="pastille">${esc(b.matiere)}</span>` : ""}
+        <span>${b.minutes} min</span></div>
+      <div class="tx">${esc(b.tache)}</div>
+    </div>
+    <button class="btn petit go" data-go="${b.minutes}" data-label="${esc(b.matiere + " : " + b.tache)}">Go</button>
+  </div>`;
+}
+
+function itemDevoir(d){
+  const id = "dv-" + d.id, ok = estFait(id) || d.fait_ed;
+  return `<div class="item ${ok ? "fait" : ""}" style="--c:${couleur(d.matiere)}">
+    <button class="rond" data-coche="${id}" aria-label="Cocher"></button>
+    <div class="corps">
+      <div class="meta"><span class="pastille">${esc(d.matiere)}</span>
+        ${d.eval ? `<span class="pastille evb">Éval</span>` : ""}${d.fait_ed ? `<span>fait sur École Directe</span>` : ""}</div>
+      <div class="tx">${esc(d.texte || "(pas de détail dans le cahier de texte)")}</div>
+      ${(() => { const b = (D.blocs_devoirs || []).find(x => x.id === id); return b ? `<div class="meta" style="margin-top:6px">🗓️ à faire ${esc(quand(b.date))} à ${esc(b.heure || "")}</div>` : ""; })()}
+      ${(d.docs||[]).length ? `<div class="meta" style="margin-top:6px">📎 ${d.docs.map(esc).join(", ")}</div>` : ""}
+    </div>
+  </div>`;
+}
+
+function rendreEvals(){
+  const evals = D.evals || [];
+  if (!evals.length){ $("#vue-evals").innerHTML = `<div class="vide" style="margin-top:18px">Aucune éval à l'horizon 🌈</div>`; return; }
+  $("#vue-evals").innerHTML = `<h2>Tes évals</h2>` + evals.map((e, i) => {
+    const n = joursAvant(e.date), plan = e.plan || [];
+    const faits = plan.filter(b => estFait(b.id)).length;
+    const parJour = {};
+    for (const b of plan) (parJour[b.date] ||= []).push({...b, matiere:e.matiere, dateEval:e.date});
+    return `<article class="eval" style="--c:${couleur(e.matiere)}">
+      <div class="ligne">
+        <div class="compte"><div><b>${n <= 0 ? "J" : "J-" + n}</b><small>${n === 1 ? "demain" : n <= 0 ? "jour J" : "jours"}</small></div></div>
+        <div><h3>${esc(e.matiere)}</h3><div class="quand">${esc(dateLongue(e.date))}</div>
+          <div class="meta" style="margin-top:4px"><span class="pastille">${e.repere === "prof" ? "notée par ton prof" : "repérée dans le texte"}</span></div></div>
+      </div>
+      ${e.annonce ? `<div class="annonce">${esc(e.annonce)}</div>` : ""}
+      <div class="barre"><i style="width:${plan.length ? faits / plan.length * 100 : 0}%"></i></div>
+      <div class="meta" style="margin-top:6px">${faits}/${plan.length} blocs faits</div>
+      <div class="boutons">
+        <button class="btn" data-plan="${i}">📅 Voir le plan</button>
+        ${e.fiche ? `<button class="btn jaune" data-fiche="${i}">✨ Fiche</button>` : `<button class="btn jaune" data-claude="${i}">✨ Fiche avec Claude</button>`}
+      </div>
+      <div class="plan" id="plan-${i}" hidden>
+        ${Object.entries(parJour).map(([d, bs]) => `<div class="jour-plan">${esc(dateLongue(d))}</div><div class="liste">${bs.map(b => itemBloc(b, false)).join("")}</div>`).join("")}
+      </div>
+    </article>`;
+  }).join("");
+}
+
+function rendreDevoirs(){
+  const t = iso(auj());
+  const parDate = {};
+  for (const d of D.devoirs || []) if (d.date >= t) (parDate[d.date] ||= []).push(d);
+  const dates = Object.keys(parDate).sort();
+  $("#vue-devoirs").innerHTML = dates.length
+    ? dates.map(d => `<h2>Pour ${esc(quand(d))}</h2><div class="liste">${parDate[d].map(itemDevoir).join("")}</div>`).join("")
+    : `<div class="vide" style="margin-top:18px">Aucun devoir noté pour l'instant.</div>`;
+}
+
+function rendreEtat(){
+  const e = $("#etat");
+  if (D.erreur){
+    e.className = "etat ko"; e.textContent = "⚠️ Synchro en pause";
+    $("#banniere").hidden = false; $("#banniere").textContent = D.erreur.message;
+  } else {
+    e.className = "etat"; e.textContent = D.maj ? `🟢 À jour ${depuis(D.maj)}` : "En attente de la 1re synchro";
+    $("#banniere").hidden = true;
+  }
+}
+
+function rendre(){ rendreEtat(); rendreSemaine(); rendreEvals(); rendreDevoirs(); if ($("#detail").classList.contains("ouvert") && dernierDetail) ouvrirDetail(dernierDetail); }
+let dernierDetail = null;
+
+/* ---------- fiche ---------- */
+function ouvrirFiche(i){
+  const e = D.evals[i], f = e.fiche, c = couleur(e.matiere);
+  $("#fiche").innerHTML = `<button class="btn fermer" id="ffermer">✕ Fermer</button><div class="page">
+    <div class="meta"><span class="pastille" style="background:${c}">${esc(e.matiere)}</span><span>éval ${esc(quand(e.date))}</span></div>
+    <h1 style="font-size:30px;margin-top:10px">${esc(f.titre || "Fiche de révision")}</h1>
+    <p style="font-weight:700">${esc(f.resume || "")}</p>
+    ${(f.notions||[]).map(n => `<div class="notion" style="--c:${c}"><h4>${esc(n.titre)}</h4><div style="font-weight:700">${esc(n.explication)}</div>
+      ${n.exemple ? `<div class="ex">Exemple : ${esc(n.exemple)}</div>` : ""}</div>`).join("")}
+    ${(f.a_retenir||[]).length ? `<div class="retenir"><h2 style="margin:0 0 10px">À retenir ⭐</h2><ul>${f.a_retenir.map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
+    ${(f.quiz||[]).length ? `<h2>Quiz : tape pour voir la réponse</h2>${f.quiz.map(q => `<button class="carte-quiz">${esc(q.q)}<div class="tape">👆 tape pour voir</div><div class="rep">→ ${esc(q.r)}</div></button>`).join("")}` : ""}
+    <div class="attention">🔎 ${esc(f.attention || "Fiche faite à partir de ton cahier de texte : vérifie avec ton cours.")}</div>
+  </div>`;
+  $("#fiche").classList.add("ouvert"); $("#fiche").scrollTop = 0;
+  document.body.style.overflow = "hidden";
+}
+function fermerFiche(){ $("#fiche").classList.remove("ouvert"); document.body.style.overflow = ""; }
+$("#fiche").addEventListener("click", ev => {
+  if (ev.target.closest("#ffermer")) return fermerFiche();
+  const q = ev.target.closest(".carte-quiz"); if (q) q.classList.toggle("vue");
+});
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") { fermerFiche(); fermerDetail(); } });
+
+/* ---------- clics ---------- */
+$("#detail").addEventListener("click", ev => {
+  if (ev.target === $("#detail") || ev.target.closest("[data-fermer]")) { dernierDetail = null; return fermerDetail(); }
+  const f = ev.target.closest("[data-fiche]"); if (f) { fermerDetail(); return ouvrirFiche(+f.dataset.fiche); }
+  const cl = ev.target.closest("[data-claude]"); if (cl) return demanderAClaude(+cl.dataset.claude, cl);
+  const g = ev.target.closest("[data-go]"); if (g) { lancer(+g.dataset.go, g.dataset.label); jaiCommence(); dernierDetail = null; return fermerDetail(); }
+  const c = ev.target.closest("[data-coche]");
+  if (c){ const id = c.dataset.coche; fait[id] = !fait[id]; if (!fait[id]) delete fait[id];
+    store.set("hope-fait", fait); jaiCommence(); dernierDetail = null; fermerDetail(); rendre(); }
+});
+$("#app").addEventListener("click", ev => {
+  const tab = ev.target.closest("[data-vue]");
+  if (tab){
+    document.querySelectorAll("[data-vue]").forEach(b => b.setAttribute("aria-selected", b === tab));
+    for (const v of ["semaine", "evals", "devoirs"]) $("#vue-" + v).hidden = v !== tab.dataset.vue;
+    return;
+  }
+  const nav = ev.target.closest("[data-sem]");
+  if (nav){ semaine = Math.max(0, semaine + +nav.dataset.sem); rendreSemaine(); return; }
+  const bl = ev.target.closest("[data-bloc]");
+  if (bl){ dernierDetail = bl.dataset.bloc; ouvrirDetail(dernierDetail); return; }
+  const me = ev.target.closest("[data-eval]");
+  if (me){ document.querySelector('[data-vue="evals"]').click(); return; }
+  const c = ev.target.closest("[data-coche]");
+  if (c){
+    const id = c.dataset.coche; fait[id] = !fait[id]; if (!fait[id]) delete fait[id];
+    store.set("hope-fait", fait); jaiCommence();
+    const ouverts = [...document.querySelectorAll(".plan:not([hidden])")].map(p => p.id);
+    rendre(); ouverts.forEach(id => { const p = document.getElementById(id); if (p) p.hidden = false; });
+    return;
+  }
+  const g = ev.target.closest("[data-go]");
+  if (g){ lancer(+g.dataset.go, g.dataset.label); jaiCommence(); return; }
+  const p = ev.target.closest("[data-plan]");
+  if (p){ const el = $("#plan-" + p.dataset.plan); el.hidden = !el.hidden; p.textContent = el.hidden ? "📅 Voir le plan" : "📅 Cacher le plan"; return; }
+  const f = ev.target.closest("[data-fiche]");
+  if (f) return ouvrirFiche(+f.dataset.fiche);
+  const cl = ev.target.closest("[data-claude]");
+  if (cl) demanderAClaude(+cl.dataset.claude, cl);
+});
+
+/* ---------- sans clé IA : on prépare la demande à coller dans Claude ---------- */
+async function demanderAClaude(i, bouton){
+  const e = D.evals[i];
+  const texte = `Coucou Claude ! J'ai une éval de ${e.matiere} le ${dateLongue(e.date)}.\n` +
+    `Ce que dit mon cahier de texte : ${e.annonce || "(pas de détail)"}\n` +
+    ((e.seances || []).length ? `Ce qu'on a fait en cours ces dernières semaines :\n${e.seances.join("\n")}\n` : "") +
+    `Fais-moi une fiche de révision adaptée TDAH (couleurs, formes arrondies) avec les notions, des exemples, ` +
+    `ce qu'il faut retenir et un petit quiz. Si une info manque, dis-le au lieu d'inventer.`;
+  try { await navigator.clipboard.writeText(texte); bouton.textContent = "Copié ✓ Colle-le dans Claude"; }
+  catch { prompt("Copie ce texte et colle-le dans Claude :", texte); }
+  window.open("https://claude.ai/new", "_blank", "noopener");
+}
+
+/* ---------- minuteur ---------- */
+let fin = 0, duree = 1, tic = null;
+const fmt = s => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+function lancer(min, label){
+  clearInterval(tic); duree = min * 60; fin = Date.now() + duree * 1000;
+  $("#ml").textContent = label || ""; $("#minuteur").className = "actif"; $("#mstop").textContent = "Stop";
+  maj(); tic = setInterval(maj, 500);
+}
+function maj(){
+  const reste = Math.max(0, Math.round((fin - Date.now()) / 1000));
+  $("#mt").textContent = fmt(reste);
+  $("#anneau").style.setProperty("--p", (100 - reste / duree * 100) + "%");
+  if (reste <= 0){
+    clearInterval(tic); tic = null;
+    $("#minuteur").className = "actif fini"; $("#mt").textContent = "Fini ! 🎉";
+    $("#ml").textContent = "Coche ta case et prends 5 min de pause"; $("#mstop").textContent = "OK";
+    try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch {}
+  }
+}
+$("#mstop").addEventListener("click", () => { clearInterval(tic); tic = null; $("#minuteur").className = ""; });
+
+/* ---------- démarrage ---------- */
+const memo = store.get("hope-code", null);
+if (memo) ouvrir(memo, true).then(ok => { if (!ok) store.del("hope-code"); });
+})();
+</script>
+</body>
+</html>
