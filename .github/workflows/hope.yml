@@ -4,7 +4,7 @@ name: Hope
 # Ici, GitHub fait les plans, « Ma semaine », les notifs et les relances, même Mac éteint.
 on:
   schedule:
-    - cron: "*/30 * * * *"   # toutes les 30 min (GitHub peut avoir un peu de retard)
+    - cron: "7,37 * * * *"   # toutes les 30 min, à des minutes calmes (moins de retard qu’à :00 et :30)
   workflow_dispatch:
     inputs:
       forcer:
