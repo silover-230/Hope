@@ -47,11 +47,18 @@ def main() -> int:
     if motdepasse != motdepasse.strip():
         print("   (j'ai enlevé un espace en trop au début ou à la fin)")
         motdepasse = motdepasse.strip()
-    speciaux = sorted({"accent" if c.isalpha() and not c.isascii() else "symbole"
-                       for c in motdepasse if not c.isalnum() or not c.isascii()})
-    print(f"   👉 Tu as tapé {len(motdepasse)} caractères"
-          + (f" (avec : {', '.join(speciaux)})" if speciaux else " (lettres et chiffres seulement)")
-          + ". Vérifie que c'est bien la longueur de ton mot de passe.")
+    maj = sum(c.isupper() for c in motdepasse)
+    minu = sum(c.islower() for c in motdepasse)
+    chif = sum(c.isdigit() for c in motdepasse)
+    autres = [c for c in motdepasse if not c.isalnum()]
+    print("\n   👉 Voilà ce que tu as tapé (sans le montrer) :")
+    print(f"      {len(motdepasse)} caractères : {maj} majuscule(s), {minu} minuscule(s), {chif} chiffre(s)")
+    print(f"      symboles : {' '.join(repr(c) for c in autres) if autres else 'aucun'}")
+    print("      Compare avec ton vrai mot de passe (attention à la touche Verr. Maj et aux chiffres")
+    print("      qui demandent Maj sur un clavier AZERTY).")
+    if input("   C'est bien ça ? (o = oui, n = non) : ").strip().lower() not in ("o", "oui", "y"):
+        print("\nOk, rien n'a été envoyé à École Directe 🙂 Relance quand tu veux : python premiere_connexion.py")
+        return 0
     appareil = str(uuid.uuid4())
 
     ed = EcoleDirecte(identifiant, appareil)
