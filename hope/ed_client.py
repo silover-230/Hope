@@ -87,7 +87,14 @@ class EcoleDirecte:
         self.compte: Compte | None = None
         self._propositions: list[str] = []
         self.http = http or requests.Session()
-        self.http.headers.update({"User-Agent": USER_AGENT})
+        # L'API vérifie d'où vient la demande (en-têtes Origin et Referer) : on dit, comme le site,
+        # qu'elle vient de www.ecoledirecte.com. Sans ça, elle peut refuser un bon mot de passe.
+        self.http.headers.update({
+            "User-Agent": USER_AGENT,
+            "Origin": "https://www.ecoledirecte.com",
+            "Referer": "https://www.ecoledirecte.com/",
+            "Accept-Language": "fr-FR,fr;q=0.9",
+        })
 
     # ------------------------------------------------------------------ bas niveau
     def _post(self, path: str, body: dict | None = None, auth: bool = False) -> dict:
