@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-ANALYSE_V = 2  # change quand les règles changent : les plans existants sont refaits
+ANALYSE_V = 3  # change quand les règles changent : les plans existants sont refaits
 
 PROFILS = {
     "memo": {"nom": "À apprendre par cœur", "jours": 4, "minutes": 10, "par_soir": 2, "ecart": 45,
@@ -53,6 +53,13 @@ PROFILS = {
                         "Répète {s} devant quelqu'un (ou enregistre-toi)"],
              "finales": [("Dernière répétition de {s}, chronométrée", 15),
                          ("Prépare tes notes et ton sac", 5)]},
+    "design": {"nom": "Projet design", "jours": 365, "minutes": 30, "par_soir": 1, "ecart": 0, "chaque_jour": True,
+               "taches": ["Avance sur {s} : choisis UNE étape (recherches, croquis, couleur…) et fais-la",
+                          "Continue {s} : termine la partie commencée hier",
+                          "Prends du recul sur {s} : relis la consigne, qu'est-ce qui manque ?",
+                          "Avance sur {s} : 30 min concentrée, sans téléphone"],
+               "finales": [("Finitions de {s} : vérifie la consigne point par point (nom, titre, format…)", 30),
+                           ("Prépare ce qu'il faut rendre (planche, carnet…) pour demain", 5)]},
     "general": {"nom": "Révision", "jours": 7, "minutes": 25, "par_soir": 1, "ecart": 0,
                 "taches": ["Relis ton cours sur {s} et surligne les 3 idées les plus importantes",
                            "Refais 2 ou 3 exercices du cours sans regarder la correction",
@@ -74,6 +81,10 @@ MOTS = {
     "texte": r"\btextes?\b|roman|s[eé]quence|analyse|commentaire|dissertation|\boeuvre|\bœuvre|auteur|mouvement|chapitre"
              r"|notion|courant|artiste|si[eè]cle|r[eé]alisme|po[eé]sie|th[eè]me",
 }
+DESIGN = r"design|cr[ée]a\b|cr[ée]ation|arts? appliqu|atelier"
+TRAVAIL_DESIGN = (r"planche|[ée]val|projet|maquette|carnet|recherches?|rendu|croquis|affiche|dossier|book|esquisse"
+                  r"|production|r[ée]alisation|logo|typo|mise en page|illustration")
+GROS = r"projet|dossier|expos[ée]|planche|r[ée]daction|dissertation|maquette|\bbook\b"
 LANGUES = r"anglais|portugais|espagnol|allemand|italien|lv1|lv2"
 SCIENCES = r"math|physique|chimie"
 LETTRES = r"fran[cç]ais|histoire|g[eé]o|culture|philo|h2|emc|ses"
@@ -99,6 +110,8 @@ def analyser(matiere: str, annonce: str) -> dict:
     genre = None
     if re.search(MOTS["oral"], texte):
         genre = "oral"
+    elif re.search(DESIGN, mat):
+        genre = "design"
     elif re.search(MOTS["memo"], texte) and not (re.search(SCIENCES, mat) and re.search(MOTS["exos"], texte)
                                                    and not re.search(r"par c(oe|œ)ur|formules?", texte)):
         genre = "memo"
@@ -120,6 +133,10 @@ def analyser(matiere: str, annonce: str) -> dict:
                           r"|bac blanc|semestre|trimestre", texte))
     jours = p["jours"] + (2 if gros else 0)
     par_soir = p["par_soir"]
+    if p.get("chaque_jour"):
+        return {"genre": genre, "nom": p["nom"], "sujet": sujet, "jours": jours, "minutes": p["minutes"], "par_soir": 1,
+                "ecart": 0, "chaque_jour": True, "v": ANALYSE_V,
+                "resume": f"{p['nom']} : 1 séance de {p['minutes']} min chaque jour jusqu'à la date limite, puis les finitions la veille"}
     resume = (f"{p['nom']} : {par_soir} séance{'s' if par_soir > 1 else ''} de {p['minutes']} min par soir"
               f"{' (espacées, pour mieux retenir)' if p['ecart'] else ''}, sur {jours} jours, puis un dernier tour la veille")
     return {"genre": genre, "nom": p["nom"], "sujet": sujet, "jours": jours, "minutes": p["minutes"],
@@ -140,3 +157,17 @@ def minutes_devoir(texte: str, matiere: str) -> int:
     if re.search(r"r[ée]daction|dissertation|commentaire|expos[eé]|projet|planche|dossier", t):
         return 45
     return 25
+
+
+def seances_auto(matiere: str, texte: str) -> tuple[int, int] | None:
+    """Hope décide tout seul d'étaler un devoir. (nombre de séances, minutes) ; 0 séance = chaque jour.
+
+    - planche, projet, éval… en Création design / Culture design : un peu CHAQUE JOUR jusqu'au rendu ;
+    - autre gros devoir (projet, dossier, exposé, rédaction…) : en 3 fois.
+    """
+    m, t = _plat(matiere), _plat(texte)
+    if re.search(DESIGN, m) and re.search(TRAVAIL_DESIGN, t):
+        return 0, 30
+    if re.search(GROS, t):
+        return 3, 30
+    return None

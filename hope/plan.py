@@ -42,7 +42,8 @@ def construire_plan(cle_eval: str, jour_eval: date, aujourd_hui: date, config: d
     debut = max(aujourd_hui, jour_eval - timedelta(days=analyse["jours"]))
     if debut == aujourd_hui and trop_tard_ce_soir and jour_eval - aujourd_hui > timedelta(days=1):
         debut = aujourd_hui + timedelta(days=1)
-    lancement_txt = f"Lancement : rassemble tout ce qu'il faut savoir sur {analyse['sujet']}"
+    lancement_txt = (f"Lancement : relis la consigne de {analyse['sujet']} et note les étapes à faire"
+                     if analyse.get("chaque_jour") else f"Lancement : rassemble tout ce qu'il faut savoir sur {analyse['sujet']}")
 
     blocs: list[dict] = []
     i_travail = 0
@@ -65,7 +66,13 @@ def construire_plan(cle_eval: str, jour_eval: date, aujourd_hui: date, config: d
             for k, (t, m) in enumerate(finales):
                 ajouter("final", m, t, jour, espace=k > 0)
         else:
-            nb = par_soir if par_soir > 1 else (2 if reste <= 3 else 1)
+            nb = par_soir if par_soir > 1 or analyse.get("chaque_jour") else (2 if reste <= 3 else 1)
+            if analyse.get("chaque_jour") and not premier:
+                ajouter("travail", minutes, travail[i_travail % len(travail)], jour)
+                blocs[-1]["chaque_jour"] = True
+                i_travail += 1
+                jour += timedelta(days=1)
+                continue
             if nb >= 2 and charge.get(jour.isoformat(), 0) + nb * minutes > maxi:
                 nb = 1
             if reste > 3 and not premier and charge.get(jour.isoformat(), 0) + minutes > maxi:
@@ -95,23 +102,29 @@ def heure_de_debut(jour: date, config: dict) -> str:
 
 
 def appliquer_reglages(devoirs: list[dict], reglages: dict | None, aujourd_hui: date) -> list[dict]:
-    """Ajoute tes devoirs à toi et tes choix « en plusieurs fois » (faits sur le site) aux devoirs d'École Directe."""
+    """Ajoute tes devoirs à toi et tes choix « en plusieurs fois » (faits sur le site) aux devoirs d'École Directe.
+
+    Sans choix de ta part, c'est Hope qui décide (voir analyse.seances_auto).
+    """
     reglages = reglages or {}
     decoupes = reglages.get("decoupes") or {}
     out = []
     for dv in devoirs:
         dv = dict(dv)
         r = decoupes.get(str(dv.get("id")))
-        if r:
-            dv["seances"], dv["minutes_seance"] = int(r.get("n", 1)), int(r.get("m", 0)) or None
+        if r and r.get("n") not in (None, "auto"):
+            dv["seances"], dv["minutes_seance"] = max(0, min(10, int(r["n"]))), int(r.get("m", 0)) or None
         out.append(dv)
     for p in reglages.get("perso") or []:
         try:
             if p["date"] < aujourd_hui.isoformat():
                 continue
-            out.append({"id": str(p["id"]), "matiere": str(p.get("matiere") or "Perso")[:40], "date": p["date"],
-                        "texte": str(p.get("texte") or "")[:300], "perso": True,
-                        "seances": max(1, min(10, int(p.get("n", 1)))), "minutes_seance": max(5, min(180, int(p.get("m", 25))))})
+            dv = {"id": str(p["id"]), "matiere": str(p.get("matiere") or "Perso")[:40], "date": p["date"],
+                  "texte": str(p.get("texte") or "")[:300], "perso": True,
+                  "minutes_seance": max(5, min(180, int(p.get("m", 25))))}
+            if p.get("n") not in (None, "auto"):
+                dv["seances"] = max(0, min(10, int(p["n"])))
+            out.append(dv)
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -153,20 +166,35 @@ def planifier_devoirs(devoirs: list[dict], evals: list[dict], aujourd_hui: date,
         rendu = date.fromisoformat(dv["date"])
         estime = minutes_devoir(dv.get("texte", ""), dv.get("matiere", "")) if config.get("minutes_par_devoir") in (None, 25) \
             else int(config["minutes_par_devoir"])
-        m_dv = int(dv.get("minutes_seance") or estime)
-        n = max(1, int(dv.get("seances") or 1))
+        from .analyse import seances_auto
+        n_choisi = dv.get("seances")
+        auto = seances_auto(dv.get("matiere", ""), dv.get("texte", "")) if n_choisi is None else None
+        if auto:
+            n, m_auto = auto
+            m_dv = int(dv.get("minutes_seance") or m_auto) if dv.get("perso") else m_auto
+        else:
+            n = int(n_choisi) if n_choisi is not None else 1
+            m_dv = int(dv.get("minutes_seance") or estime)
         dernier = rendu - timedelta(days=1)          # au plus tard la veille
         if dernier < aujourd_hui:
             continue
         debut = premier_jour if premier_jour <= dernier else aujourd_hui
         resume = (dv.get("texte") or "").split("\n")[0].strip()
         resume = (resume[:110] + "…") if len(resume) > 110 else (resume or "Faire le devoir")
+        tous = [debut + timedelta(days=k) for k in range((dernier - debut).days + 1)]
+        if n == 0:  # chaque jour jusqu'au rendu : une séance par jour, chacune sur SON jour
+            for k, jour in enumerate(tous):
+                charge[jour] = charge.get(jour, 0) + m_dv
+                blocs.append({"id": f"dv-{dv['id']}-{jour.isoformat()}", "dv": str(dv["id"]), "type": "devoir",
+                              "date": jour.isoformat(), "minutes": m_dv, "matiere": dv["matiere"], "pour": dv["date"],
+                              "tache": resume + " (un peu chaque jour)", "chaque_jour": True})
+            dv["minutes_estimees"] = estime
+            continue
         if n == 1:
             cible = min(dernier, max(debut, rendu - timedelta(days=avance)))
             cibles = [cible]
         else:
             cibles = _jours_pour(n, debut, dernier)
-        tous = [debut + timedelta(days=k) for k in range((dernier - debut).days + 1)]
         pris: list[date] = []
         for k, cible in enumerate(cibles):
             # le jour prévu s'il reste de la place, sinon le plus proche (plus tôt d'abord) pas encore utilisé
@@ -252,6 +280,13 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         dernier = date.fromisoformat(limite) - timedelta(days=1)
         ordre = [prevu - timedelta(days=k) for k in range((prevu - aujourd_hui).days + 1)]
         ordre += [prevu + timedelta(days=k) for k in range(1, (dernier - prevu).days + 1)]
+        if b.get("chaque_jour"):
+            if essayer(b["date"], b):
+                continue
+            if b["date"] in fenetres and not fenetres[b["date"]]:
+                b["saute"] = True  # journée prise : on n'y met pas la séance du jour
+                continue
+            ordre = [prevu]
         if b.get("dv"):  # devoir en plusieurs fois : éviter un jour où une autre séance du même devoir est déjà
             deja = jours_dv.setdefault(b["dv"], set())
             ordre = [j for j in ordre if j.isoformat() not in deja] + [j for j in ordre if j.isoformat() in deja]
@@ -270,3 +305,6 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         depart = debordement[jour]
         debordement[jour] += b["minutes"] + pause
         b["date"], b["heure"], b["fin"], b["en_plus"] = jour, _hhmm(depart), _hhmm(depart + b["minutes"]), True
+    devoirs_blocs[:] = [b for b in devoirs_blocs if not b.get("saute")]
+    for ev in evals:
+        ev["plan"] = [b for b in ev.get("plan", []) if not b.get("saute")]

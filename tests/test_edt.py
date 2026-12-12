@@ -135,4 +135,20 @@ for dvid in ("42", "p1"):
     jours = [b["date"] for b in bl if b["dv"] == dvid]
     assert len(set(jours)) == 3, (dvid, jours)
 print("5. En plusieurs fois + devoir ajouté sur le site :", [(b["id"], b["date"], b.get("heure")) for b in bl])
+# ---- 6. Hope décide seul : planche de créa design = un peu chaque jour jusqu'au rendu, sauf les journées prises
+from hope.analyse import seances_auto
+assert seances_auto("Création design", "Planche typographie à rendre") == (0, 30)
+assert seances_auto("Culture design", "Évaluation : recherches sur le Bauhaus") == (0, 30)
+assert seances_auto("Français", "Rédaction sujet 2") == (3, 30) and seances_auto("Maths", "Exercices 3 et 4") is None
+dvs = appliquer_reglages([{"id": 7, "matiere": "Création design", "date": "2026-12-17", "texte": "Planche affiche"}], {}, AUJ)
+bl = planifier_devoirs(dvs, [], AUJ, {})
+assert [b["date"] for b in bl] == ["2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16"]
+fen = {f"2026-12-{j}": [(17 * 60, 19 * 60)] for j in range(10, 21)}
+fen["2026-12-12"] = []  # samedi : jour vide
+placer_dans_creneaux([], bl, fen, AUJ, {})
+jours = [b["date"] for b in bl]
+assert "2026-12-12" not in jours and len(jours) == len(set(jours)) == 6, jours
+an = analyser("Création design", "Évaluation : planche typographie")
+assert an["genre"] == "design" and an.get("chaque_jour")
+print("6. Planche de créa : chaque jour sauf le samedi pris :", jours, "|", an["resume"])
 print("Tout est vert ✅ (emploi du temps)")
