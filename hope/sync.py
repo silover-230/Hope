@@ -11,6 +11,8 @@ import re
 import sys
 import unicodedata
 import uuid as uuidlib
+
+import requests
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -20,7 +22,8 @@ from .coffre import chiffrer, dechiffrer
 from .ed_client import EcoleDirecte, EDError, MauvaisIdentifiants, QuestionDeSecuriteDemandee, b64decode_txt
 from .analyse import ANALYSE_V, analyser
 from .edt import EDTIndisponible, creneaux_du_jour, fenetres_devoirs, lire_depuis_supabase, type_de_semaine
-from .plan import construire_plan, heure_de_debut, placer_dans_creneaux, placer_les_blocs, planifier_devoirs
+from .plan import (appliquer_reglages, construire_plan, heure_de_debut, placer_dans_creneaux, placer_les_blocs,
+                   planifier_devoirs)
 
 PARIS = ZoneInfo("Europe/Paris")
 RACINE = Path(__file__).resolve().parent.parent
@@ -182,8 +185,12 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
         e["plan"] = [b for b in e.get("plan", []) if b["date"] >= today.isoformat()] or e.get("plan", [])
         for b in e["plan"]:
             b["matiere"], b["pour"] = e["matiere"], e["date"]
-    blocs = planifier_devoirs(donnees.get("devoirs", []), evals, today, config,
-                              trop_tard_ce_soir=now.time() >= time(21, 0))
+    tous_devoirs = appliquer_reglages(donnees.get("devoirs", []), donnees.get("reglages"), today)
+    blocs = planifier_devoirs(tous_devoirs, evals, today, config, trop_tard_ce_soir=now.time() >= time(21, 0))
+    estimes = {str(d["id"]): d.get("minutes_estimees") for d in tous_devoirs}
+    for d in donnees.get("devoirs", []):  # le site s'en sert pour refaire le même calcul
+        if estimes.get(str(d.get("id"))):
+            d["minutes_estimees"] = estimes[str(d["id"])]
     jours_edt = donnees.get("edt_jours") or {}
     if jours_edt:
         # Ton emploi du temps décide : les blocs vont dans tes créneaux « Devoirs ».
@@ -312,6 +319,33 @@ def rappels(donnees: dict, config: dict, sujet: str, lien: str | None, now: date
 
 
 # ---------------------------------------------------------------------------- principal
+def lire_reglages(donnees: dict, sujet: str, code: str) -> None:
+    """Tes devoirs ajoutés et tes « en plusieurs fois », envoyés chiffrés par le site (via ntfy)."""
+    if not sujet:
+        return
+    try:
+        r = requests.get(f"https://ntfy.sh/{sujet}-reglages/json", params={"poll": "1", "since": "all"}, timeout=20)
+        r.raise_for_status()
+    except Exception as e:
+        print(f"Réglages du site pas lus ({e}) : on garde les anciens.")
+        return
+    meilleur = (donnees.get("reglages") or {}).get("t", 0)
+    for ligne in r.text.splitlines():
+        try:
+            msg = json.loads(ligne)
+            if msg.get("event") != "message":
+                continue
+            corps = msg.get("message", "")
+            if msg.get("attachment", {}).get("url"):
+                corps = requests.get(msg["attachment"]["url"], timeout=20).text
+            reg = dechiffrer(json.loads(corps), code)
+            if isinstance(reg, dict) and int(reg.get("t", 0)) > meilleur:
+                meilleur = int(reg["t"])
+                donnees["reglages"] = {"t": meilleur, "decoupes": reg.get("decoupes") or {}, "perso": reg.get("perso") or []}
+        except Exception:
+            continue  # message illisible (pas chiffré avec ton code) : ignoré
+
+
 def charger_emploi_du_temps(donnees: dict, secrets: dict, now: datetime) -> None:
     """Lit ton emploi du temps (Supabase) et garde tes créneaux des 4 prochaines semaines."""
     if not (secrets.get("edt_email") and secrets.get("edt_mdp")):
@@ -399,6 +433,7 @@ def main() -> int:
 
     forcer = os.environ.get("HOPE_FORCER") == "1"
     charger_emploi_du_temps(donnees, secrets, now)
+    lire_reglages(donnees, sujet, code)
 
     def signaler(msg: str, titre: str = "Hope n'arrive pas à lire ton cahier de texte 😕") -> None:
         print(msg)

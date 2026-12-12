@@ -199,6 +199,22 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .prochain.compact .quoi{font-size:20px}
 .pied{text-align:center;margin-top:30px;color:var(--doux);font-weight:700;font-size:14px}
 .pied button{background:none;text-decoration:underline;color:var(--doux);font-weight:800}
+.choix{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 14px}
+.chip{border:3px solid var(--encre);background:#fff;border-radius:999px;padding:8px 15px;font-weight:900;font-size:16px}
+.chip.on{background:var(--jaune);box-shadow:0 3px 0 var(--encre)}
+.champ{display:block;font-weight:900;margin-top:12px}
+.champ input,.champ textarea{display:block;width:100%;margin-top:6px;font:inherit;font-weight:700;font-size:17px;padding:11px 14px;
+  border:3px solid var(--encre);border-radius:var(--r-m);background:#fff;color:var(--encre)}
+.champ textarea{min-height:76px;resize:vertical}
+.resume-dec{background:#fff;border:2px dashed var(--encre);border-radius:var(--r-m);padding:9px 12px;font-weight:800;margin-top:4px}
+.ajout-haut{display:flex;justify-content:center;margin:16px 0 4px}
+.item .actions-dv{display:flex;flex-wrap:wrap;gap:8px;margin-top:9px}
+.pastille.perso{background:var(--olive);color:#fff}
+#toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(150%);z-index:30;
+  background:var(--encre);color:#fff;font-weight:800;border-radius:var(--r-l);padding:12px 18px;width:min(520px,92vw);text-align:center;
+  box-shadow:0 5px 0 #0003;transition:transform .25s}
+#toast.vu{transform:translateX(-50%) translateY(0)}
+#toast:not(.vu){visibility:hidden;transition:transform .25s,visibility 0s .25s}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -248,6 +264,7 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 
 <div id="detail" role="dialog" aria-modal="true"><div class="feuille" id="feuille"></div></div>
 <div id="fiche" role="dialog" aria-modal="true"></div>
+<div id="toast" role="status"></div>
 
 <div id="minuteur" role="timer">
   <div class="anneau" id="anneau"><span>⏳</span></div>
@@ -309,6 +326,17 @@ async function dechiffrer(boite, code){
   return JSON.parse(new TextDecoder().decode(clair));
 }
 
+async function chiffrer(obj, code){
+  const sel = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(code), "PBKDF2", false, ["deriveKey"]);
+  const cle = await crypto.subtle.deriveKey({name:"PBKDF2", salt:sel, iterations:250000, hash:"SHA-256"},
+    base, {name:"AES-GCM", length:256}, false, ["encrypt"]);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM", iv}, cle, new TextEncoder().encode(JSON.stringify(obj))));
+  const en64 = u => btoa(String.fromCharCode(...u));
+  return {v:1, iter:250000, sel:en64(sel), iv:en64(iv), ct:en64(ct)};
+}
+
+let CODE = null;                      // ton code Hope (en mémoire, pour chiffrer tes réglages)
 let D = null;                         // données déchiffrées
 let fait = store.get("hope-fait", {}); // cases cochées sur cet appareil
 
@@ -323,13 +351,124 @@ async function ouvrir(code, garder){
   try { D = await dechiffrer(await rep.json(), code); }
   catch { $("#err").textContent = "Code incorrect 🙈 Réessaie !"; return false; }
   if (garder) store.set("hope-code", code);
+  CODE = code;
   $("#verrou").hidden = true; $("#app").hidden = false;
   rendre();
+  synchroReglages();
   return true;
 }
 
 $("#form-code").addEventListener("submit", e => { e.preventDefault(); ouvrir($("#code").value, $("#garder").checked); });
 $("#oublier").addEventListener("click", () => { store.del("hope-code"); location.reload(); });
+
+/* ---------- tes réglages : devoirs ajoutés par toi + devoirs « en plusieurs fois » ----------
+   Gardés sur cet appareil, et envoyés chiffrés (avec ton code) à Hope sur GitHub via ntfy,
+   pour que tes notifs suivent aussi (à la prochaine synchro, en général moins de 30 min). */
+const REG_VIDE = {t:0, decoupes:{}, perso:[]};
+let REG = store.get("hope-reglages", REG_VIDE);
+const sujetReg = () => D && D.ntfy ? `https://ntfy.sh/${encodeURIComponent(D.ntfy)}-reglages` : null;
+function nettoyerReg(r){
+  const t = iso(auj());
+  const perso = (r.perso || []).filter(p => p.date >= t);
+  const decoupes = {};
+  for (const [k, v] of Object.entries(r.decoupes || {})) if (!v.date || v.date >= t) decoupes[k] = v;
+  return {t: r.t || 0, decoupes, perso};
+}
+async function envoyerReg(){
+  const url = sujetReg(); if (!url || !CODE) return false;
+  try { const r = await fetch(url, {method:"POST", body: JSON.stringify(await chiffrer(REG, CODE))}); return r.ok; }
+  catch { return false; }
+}
+async function synchroReglages(){
+  // on garde la version la plus récente entre : cet appareil, GitHub, et ce qui a été envoyé depuis un autre appareil
+  let meilleur = REG;
+  if (D.reglages && (D.reglages.t || 0) > meilleur.t) meilleur = D.reglages;
+  const url = sujetReg();
+  if (url && CODE) {
+    try {
+      const txt = await (await fetch(url + "/json?poll=1&since=all")).text();
+      for (const ligne of txt.split("\n")) {
+        try {
+          const m = JSON.parse(ligne); if (m.event !== "message") continue;
+          const r = await dechiffrer(JSON.parse(m.message), CODE);
+          if ((r.t || 0) > meilleur.t) meilleur = r;
+        } catch {}
+      }
+    } catch {}
+  }
+  const changeIci = meilleur !== REG;
+  REG = nettoyerReg(meilleur); store.set("hope-reglages", REG);
+  if (changeIci) rendre();
+  if (REG.t > ((D.reglages || {}).t || 0)) envoyerReg();   // GitHub n'a pas encore la dernière version : on renvoie
+}
+async function sauverReg(message){
+  REG = nettoyerReg({...REG, t: Date.now()}); store.set("hope-reglages", REG);
+  rendre();
+  const ok = await envoyerReg();
+  toast(ok ? message + " Tes notifs suivront à la prochaine synchro 🔔" : message + " (enregistré sur cet appareil, l'envoi à GitHub réessaiera plus tard)");
+}
+let tTimer = null;
+function toast(txt){
+  const t = $("#toast"); t.textContent = txt; t.classList.add("vu");
+  clearTimeout(tTimer); tTimer = setTimeout(() => t.classList.remove("vu"), 4500);
+}
+
+/* tous les devoirs : ceux d'École Directe + les tiens, avec le nombre de séances choisi */
+function devoirsTous(){
+  const t = iso(auj());
+  const out = (D.devoirs || []).map(d => {
+    const r = REG.decoupes[String(d.id)];
+    return r ? {...d, seances: r.n, minutes_seance: r.m} : {...d};
+  });
+  for (const p of REG.perso) if (p.date >= t)
+    out.push({id: p.id, matiere: p.matiere || "Perso", date: p.date, texte: p.texte || "", perso: true, seances: p.n || 1, minutes_seance: p.m || 25});
+  return out;
+}
+
+/* même règle que Hope sur GitHub (plan.py) */
+function joursPour(n, debut, dernier){
+  const plus = (d, k) => { const x = new Date(d); x.setDate(x.getDate() + k); return x; };
+  if (n === 1) return [dernier];
+  let fd = plus(dernier, -(2 * n - 2)); if (fd < debut) fd = new Date(debut);
+  const L = Math.round((dernier - fd) / 864e5) + 1;
+  return [...Array(n)].map((_, k) => plus(fd, Math.round(k * (L - 1) / (n - 1))));
+}
+function planifierDevoirs(){
+  const t = auj(), maint = new Date();
+  const premier = new Date(t); if (maint.getHours() >= 21) premier.setDate(premier.getDate() + 1);
+  const charge = {};
+  for (const e of D.evals || []) for (const b of e.plan || []) charge[b.date] = (charge[b.date] || 0) + b.minutes;
+  const blocs = [];
+  for (const dv of devoirsTous().sort((a, b) => a.date.localeCompare(b.date))) {
+    if (dv.eval || dv.fait_ed) continue;
+    const rendu = deIso(dv.date), dernier = new Date(rendu); dernier.setDate(dernier.getDate() - 1);
+    if (dernier < t) continue;
+    const m = +(dv.minutes_seance || dv.minutes_estimees || 25), n = Math.max(1, +(dv.seances || 1));
+    const debut = premier <= dernier ? premier : t;
+    const resume0 = (dv.texte || "").split("\n")[0].trim();
+    const resume = resume0.length > 110 ? resume0.slice(0, 110) + "…" : (resume0 || "Faire le devoir");
+    let cibles;
+    if (n === 1) { const c = new Date(rendu); c.setDate(c.getDate() - 2); cibles = [c < debut ? debut : c > dernier ? dernier : c]; }
+    else cibles = joursPour(n, debut, dernier);
+    const tous = []; for (let d = new Date(debut); d <= dernier; d.setDate(d.getDate() + 1)) tous.push(iso(d));
+    const pris = [];
+    cibles.forEach((c, k) => {
+      const ci = iso(c);
+      const ordre = tous.slice().sort((a, b) => {
+        const da = Math.abs(Math.round((deIso(a) - c) / 864e5)), db = Math.abs(Math.round((deIso(b) - c) / 864e5));
+        return da - db || (a > ci) - (b > ci);
+      });
+      const libres = ordre.filter(d => !pris.includes(d)); const liste = libres.length ? libres : ordre;
+      const choix = liste.find(d => (charge[d] || 0) + m <= 100) || liste[0];
+      pris.push(choix); charge[choix] = (charge[choix] || 0) + m;
+      const id = "dv-" + dv.id + (n > 1 ? "-" + (k + 1) : "");
+      const serveur = (D.blocs_devoirs || []).find(b => b.id === id && b.date === choix);
+      blocs.push({id, dv: String(dv.id), type: "devoir", date: choix, minutes: m, matiere: dv.matiere, pour: dv.date,
+        tache: resume + (n > 1 ? ` (séance ${k + 1}/${n})` : ""), heure: serveur ? serveur.heure : ""});
+    });
+  }
+  return blocs;
+}
 
 /* ---------- « j'ai commencé » : coupe les relances sur le téléphone ---------- */
 function jaiCommence(){
@@ -376,7 +515,7 @@ function nomSemaine(jIso){
 /* ---------- placement dans les créneaux « Devoirs » (même règle que Hope sur GitHub) ---------- */
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function placerLocalement(blocs){
-  if (!edtLocal()) return blocs;                 // pas d'emploi du temps sur cet appareil : on garde le plan de GitHub
+  if (!edtLocal() && !D.edt_jours) return blocs; // pas d'emploi du temps du tout : on garde les heures de GitHub
   const t = auj(), tIso = iso(t), maint = new Date(), minute = maint.getHours() * 60 + maint.getMinutes();
   const libre = {}, fen = {};
   for (let k = 0; k < 28; k++) {
@@ -387,13 +526,17 @@ function placerLocalement(blocs){
   libre[tIso] = libre[tIso].map(([a, b]) => [Math.max(a, minute), b]).filter(([a, b]) => b - a >= 10);
   const cleTri = b => b.pour + b.date + (b.type === "devoir" ? 1 : 0) + (b.ecart ? 1 : 0);
   const tri = blocs.slice().sort((x, y) => cleTri(x).localeCompare(cleTri(y)));
-  const deborde = {}, finGroupe = {};
+  const deborde = {}, finGroupe = {}, joursDv = {};
   for (const b of tri) {
     if (b.date < tIso) continue;
     const prevu = deIso(b.date), dernier = deIso(b.pour); dernier.setDate(dernier.getDate() - 1);
     const ordre = [];
     for (let d = new Date(prevu); d >= t; d.setDate(d.getDate() - 1)) ordre.push(iso(d));
     for (let d = new Date(prevu); d.setDate(d.getDate() + 1), d <= dernier;) ordre.push(iso(d));
+    if (b.dv) {  // devoir en plusieurs fois : éviter un jour où une autre séance du même devoir est déjà
+      const deja = joursDv[b.dv] ||= new Set();
+      ordre.sort((x, y) => deja.has(x) - deja.has(y));
+    }
     let place = false;
     for (const j of ordre) {
       const g = j + "|" + b.matiere + "|" + b.pour;
@@ -402,7 +545,7 @@ function placerLocalement(blocs){
         const dep = Math.max(f[0], mini);
         if (f[1] - dep >= b.minutes) {
           Object.assign(b, {date: j, heure: hhmm(dep), en_plus: false}); f[0] = dep + b.minutes + 5;
-          finGroupe[g] = dep + b.minutes; place = true; break;
+          finGroupe[g] = dep + b.minutes; place = true; if (b.dv) (joursDv[b.dv] ||= new Set()).add(j); break;
         }
       }
       if (place) break;
@@ -421,7 +564,7 @@ function tousLesBlocs(){
   const out = [];
   for (const e of D.evals || []) for (const b of e.plan || [])
     out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
-  for (const b of D.blocs_devoirs || []) out.push({...b});
+  for (const b of planifierDevoirs()) out.push(b);
   placerLocalement(out);
   return out.sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
 }
@@ -504,7 +647,7 @@ function rendreSemaine(){
   // le jour choisi, en grand
   const j = jourSel, ici = blocs.filter(b => b.date === j);
   const evals = (D.evals || []).filter(e => e.date === j);
-  const rendus = (D.devoirs || []).filter(d => d.date === j && !d.eval);
+  const rendus = devoirsTous().filter(d => d.date === j && !d.eval);
   const total = ici.reduce((s, b) => s + b.minutes, 0);
   const nom = deIso(j).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
   const semaineTxt = nomSemaine(j);
@@ -527,13 +670,14 @@ function rendreSemaine(){
     </div>
     <div class="bandeau-jours">${bandeau}</div>
     ${jourHtml}
+    <div class="ajout-haut"><button class="btn jaune" data-ajout="${j >= tIso ? j : ""}">➕ Ajouter un devoir</button></div>
     <div class="legende"><span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu</div>`;
 }
 
 /* ---------- détail d'un créneau ---------- */
 function ouvrirDetail(id){
   const b = tousLesBlocs().find(x => x.id === id); if (!b) return;
-  const dv = b.type === "devoir" ? (D.devoirs || []).find(d => "dv-" + d.id === b.id) : null;
+  const dv = b.type === "devoir" ? devoirsTous().find(d => String(d.id) === b.dv) : null;
   const iEval = b.type !== "devoir" ? (D.evals || []).findIndex(e => e.date === b.pour && e.matiere === b.matiere) : -1;
   const ev = iEval >= 0 ? D.evals[iEval] : null;
   $("#feuille").innerHTML = `
@@ -567,18 +711,90 @@ function itemBloc(b, avecMatiere = true){
   </div>`;
 }
 
+function seancesDe(d){ return tousLesBlocs().filter(b => b.dv === String(d.id)); }
 function itemDevoir(d){
-  const id = "dv-" + d.id, ok = estFait(id) || d.fait_ed;
+  const id = "dv-" + d.id, ss = seancesDe(d);
+  const ok = estFait(id) || d.fait_ed || (ss.length > 1 && ss.every(b => estFait(b.id)));
+  const n = d.seances || 1;
   return `<div class="item ${ok ? "fait" : ""}" style="--c:${couleur(d.matiere)}">
     <button class="rond" data-coche="${id}" aria-label="Cocher"></button>
     <div class="corps">
       <div class="meta"><span class="pastille">${esc(d.matiere)}</span>
+        ${d.perso ? `<span class="pastille perso">ajouté par toi</span>` : ""}
         ${d.eval ? `<span class="pastille evb">Éval</span>` : ""}${d.fait_ed ? `<span>fait sur École Directe</span>` : ""}</div>
       <div class="tx">${esc(d.texte || "(pas de détail dans le cahier de texte)")}</div>
-      ${(() => { const b = (D.blocs_devoirs || []).find(x => x.id === id); return b ? `<div class="meta" style="margin-top:6px">🗓️ à faire ${esc(quand(b.date))} à ${esc(b.heure || "")}</div>` : ""; })()}
+      ${ss.length ? `<div class="meta" style="margin-top:6px">🗓️ ${ss.length > 1 ? `en ${ss.length} fois : ` : "à faire "}${ss.map(b =>
+        `<span ${estFait(b.id) ? 'style="text-decoration:line-through"' : ""}>${esc(jourCourt(b.date))}${b.heure ? " " + esc(b.heure) : ""}</span>`).join(" · ")}
+        · ${ss[0].minutes} min${ss.length > 1 ? " chacune" : ""}</div>` : ""}
       ${(d.docs||[]).length ? `<div class="meta" style="margin-top:6px">📎 ${d.docs.map(esc).join(", ")}</div>` : ""}
+      ${!d.eval && !d.fait_ed && ss.length ? `<div class="actions-dv">
+        <button class="btn petit" data-decouper="${esc(d.id)}">✂️ ${n > 1 ? "Changer (" + n + " fois)" : "En plusieurs fois"}</button>
+        ${d.perso ? `<button class="btn petit" data-suppr="${esc(d.id)}">🗑️ Supprimer</button>` : ""}</div>` : ""}
     </div>
   </div>`;
+}
+
+/* ---------- feuilles : « en plusieurs fois » et « ajouter un devoir » ---------- */
+const chips = (groupe, valeurs, actuel, suffixe) => `<div class="choix" data-groupe="${groupe}">${valeurs.map(v =>
+  `<button type="button" class="chip ${v === actuel ? "on" : ""}" data-chip="${v}">${v}${suffixe}</button>`).join("")}</div>`;
+const valeurChip = g => +($(`#feuille [data-groupe="${g}"] .chip.on`) || {dataset: {chip: 0}}).dataset.chip;
+function resumeDecoupe(){
+  const n = valeurChip("n"), m = valeurChip("m"), el = $("#resume-dec");
+  if (!el) return;
+  const dateRendu = el.dataset.rendu || ($("#aj-date") || {}).value;
+  let jours = 99;
+  if (dateRendu) {
+    const premier = new Date(auj()); if (new Date().getHours() >= 21) premier.setDate(premier.getDate() + 1);
+    jours = Math.max(1, Math.round((deIso(dateRendu) - premier) / 864e5));
+  }
+  el.textContent = n > 1 ? `👉 ${n} séances de ${m} min sur des jours différents (${n * m} min en tout)` : `👉 1 séance de ${m} min`;
+  if (n > jours) el.textContent += ` ⚠️ Il ne reste que ${jours} jour${jours > 1 ? "s" : ""} avant le rendu : certaines séances seront le même jour.`;
+}
+function ouvrirDecoupe(idDv){
+  const d = devoirsTous().find(x => String(x.id) === String(idDv)); if (!d) return;
+  const ss = seancesDe(d);
+  const n = d.seances || 1, m = d.minutes_seance || (ss[0] ? ss[0].minutes : 25);
+  $("#feuille").innerHTML = `
+    <div class="meta"><span class="pastille" style="background:${couleur(d.matiere)}">${esc(d.matiere)}</span>
+      <span>à rendre ${esc(quand(d.date))}</span></div>
+    <h3>✂️ En combien de fois ?</h3>
+    <div class="meta" style="font-weight:700">${esc((d.texte || "").split("\n")[0].slice(0, 120))}</div>
+    ${chips("n", [1, 2, 3, 4, 5, 6], n, " fois")}
+    <div style="font-weight:900">⏱️ Combien de temps à chaque fois ?</div>
+    ${chips("m", [15, 20, 30, 45, 60, 90], [15, 20, 30, 45, 60, 90].includes(m) ? m : 30, " min")}
+    <div class="resume-dec" id="resume-dec" data-rendu="${esc(d.date)}"></div>
+    <div class="boutons">
+      <button class="btn jaune" data-sauver-dec="${esc(d.id)}">Enregistrer ✨</button>
+      <button class="btn" data-fermer>Annuler</button>
+    </div>`;
+  resumeDecoupe();
+  $("#detail").classList.add("ouvert");
+}
+function ouvrirAjout(jour){
+  const demain = new Date(auj()); demain.setDate(demain.getDate() + 1);
+  const matieres = [...new Set([...(D.devoirs || []).map(d => d.matiere), ...(D.evals || []).map(e => e.matiere), ...REG.perso.map(p => p.matiere)])].sort();
+  const pour = jour && jour > iso(auj()) ? deIso(jour) : demain;
+  $("#feuille").innerHTML = `
+    <h3>➕ Ajouter un devoir</h3>
+    <label class="champ">📚 Matière
+      <input id="aj-mat" list="aj-mats" placeholder="ex. Création design" maxlength="40" autocomplete="off">
+      <datalist id="aj-mats">${matieres.map(m => `<option value="${esc(m)}">`).join("")}</datalist></label>
+    <label class="champ">✏️ Quoi faire ?
+      <textarea id="aj-txt" placeholder="ex. Finir la planche de l'affiche" maxlength="300"></textarea></label>
+    <label class="champ">📅 À rendre le
+      <input id="aj-date" type="date" min="${iso(demain)}" value="${iso(pour)}"></label>
+    <div class="champ">✂️ En combien de fois ?</div>
+    ${chips("n", [1, 2, 3, 4, 5, 6], 1, " fois")}
+    <div style="font-weight:900">⏱️ Combien de temps à chaque fois ?</div>
+    ${chips("m", [15, 20, 30, 45, 60, 90], 30, " min")}
+    <div class="resume-dec" id="resume-dec"></div>
+    <div id="aj-err" style="color:var(--tomate);font-weight:900;margin-top:8px"></div>
+    <div class="boutons">
+      <button class="btn jaune" data-sauver-ajout>Ajouter ✨</button>
+      <button class="btn" data-fermer>Annuler</button>
+    </div>`;
+  resumeDecoupe();
+  $("#detail").classList.add("ouvert");
 }
 
 function rendreEvals(){
@@ -613,11 +829,11 @@ function rendreEvals(){
 function rendreDevoirs(){
   const t = iso(auj());
   const parDate = {};
-  for (const d of D.devoirs || []) if (d.date >= t) (parDate[d.date] ||= []).push(d);
+  for (const d of devoirsTous()) if (d.date >= t) (parDate[d.date] ||= []).push(d);
   const dates = Object.keys(parDate).sort();
-  $("#vue-devoirs").innerHTML = dates.length
+  $("#vue-devoirs").innerHTML = `<div class="ajout-haut"><button class="btn jaune" data-ajout="">➕ Ajouter un devoir</button></div>` + (dates.length
     ? dates.map(d => `<h2>Pour ${esc(quand(d))}</h2><div class="liste">${parDate[d].map(itemDevoir).join("")}</div>`).join("")
-    : `<div class="vide" style="margin-top:18px">Aucun devoir noté pour l'instant.</div>`;
+    : `<div class="vide" style="margin-top:18px">Aucun devoir noté pour l'instant.</div>`);
 }
 
 function rendreEtat(){
@@ -660,6 +876,24 @@ document.addEventListener("keydown", ev => { if (ev.key === "Escape") { fermerFi
 /* ---------- clics ---------- */
 $("#detail").addEventListener("click", ev => {
   if (ev.target === $("#detail") || ev.target.closest("[data-fermer]")) { dernierDetail = null; return fermerDetail(); }
+  const ch = ev.target.closest("[data-chip]");
+  if (ch){ ch.parentElement.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === ch)); return resumeDecoupe(); }
+  const sd = ev.target.closest("[data-sauver-dec]");
+  if (sd){
+    const d = devoirsTous().find(x => String(x.id) === sd.dataset.sauverDec), n = valeurChip("n"), m = valeurChip("m");
+    if (d && d.perso) REG.perso = REG.perso.map(p => String(p.id) === String(d.id) ? {...p, n, m} : p);
+    else if (d) REG.decoupes[String(d.id)] = {n, m, date: d.date};
+    dernierDetail = null; fermerDetail();
+    return sauverReg(n > 1 ? `C'est noté : ${n} séances de ${m} min ✂️` : `C'est noté : 1 séance de ${m} min`);
+  }
+  if (ev.target.closest("[data-sauver-ajout]")){
+    const mat = $("#aj-mat").value.trim(), txt = $("#aj-txt").value.trim(), date = $("#aj-date").value;
+    if (!mat || !txt || !date) { $("#aj-err").textContent = "Il manque la matière, ce qu'il faut faire ou la date 🙂"; return; }
+    if (date <= iso(auj())) { $("#aj-err").textContent = "Choisis une date à partir de demain 🙂"; return; }
+    REG.perso.push({id: "p" + Date.now().toString(36), matiere: mat, texte: txt, date, n: valeurChip("n"), m: valeurChip("m")});
+    dernierDetail = null; fermerDetail();
+    return sauverReg("Devoir ajouté ✨");
+  }
   const f = ev.target.closest("[data-fiche]"); if (f) { fermerDetail(); return ouvrirFiche(+f.dataset.fiche); }
   const cl = ev.target.closest("[data-claude]"); if (cl) return demanderAClaude(+cl.dataset.claude, cl);
   const g = ev.target.closest("[data-go]"); if (g) { lancer(+g.dataset.go, g.dataset.label); jaiCommence(); dernierDetail = null; return fermerDetail(); }
@@ -667,6 +901,7 @@ $("#detail").addEventListener("click", ev => {
   if (c){ const id = c.dataset.coche; fait[id] = !fait[id]; if (!fait[id]) delete fait[id];
     store.set("hope-fait", fait); jaiCommence(); dernierDetail = null; fermerDetail(); rendre(); }
 });
+$("#detail").addEventListener("change", ev => { if (ev.target.id === "aj-date") resumeDecoupe(); });
 $("#app").addEventListener("click", ev => {
   const tab = ev.target.closest("[data-vue]");
   if (tab){
@@ -682,6 +917,17 @@ $("#app").addEventListener("click", ev => {
   if (ch){ jourSel = ch.dataset.choisir; rendreSemaine(); return; }
   const bl = ev.target.closest("[data-bloc]");
   if (bl){ dernierDetail = bl.dataset.bloc; ouvrirDetail(dernierDetail); return; }
+  const aj = ev.target.closest("[data-ajout]");
+  if (aj) return ouvrirAjout(aj.dataset.ajout);
+  const dc = ev.target.closest("[data-decouper]");
+  if (dc) return ouvrirDecoupe(dc.dataset.decouper);
+  const su = ev.target.closest("[data-suppr]");
+  if (su){
+    const id = su.dataset.suppr;
+    if (su.dataset.sur !== "1") { su.dataset.sur = "1"; su.textContent = "🗑️ Sûr ? Re-clique"; return; }
+    REG.perso = REG.perso.filter(p => String(p.id) !== id);
+    return sauverReg("Devoir supprimé.");
+  }
   const me = ev.target.closest("[data-eval]");
   if (me){ document.querySelector('[data-vue="evals"]').click(); return; }
   const c = ev.target.closest("[data-coche]");

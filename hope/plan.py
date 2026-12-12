@@ -94,15 +94,49 @@ def heure_de_debut(jour: date, config: dict) -> str:
     return config.get("debut_devoirs", {}).get(JOURS[jour.weekday()], "17:30")
 
 
+def appliquer_reglages(devoirs: list[dict], reglages: dict | None, aujourd_hui: date) -> list[dict]:
+    """Ajoute tes devoirs à toi et tes choix « en plusieurs fois » (faits sur le site) aux devoirs d'École Directe."""
+    reglages = reglages or {}
+    decoupes = reglages.get("decoupes") or {}
+    out = []
+    for dv in devoirs:
+        dv = dict(dv)
+        r = decoupes.get(str(dv.get("id")))
+        if r:
+            dv["seances"], dv["minutes_seance"] = int(r.get("n", 1)), int(r.get("m", 0)) or None
+        out.append(dv)
+    for p in reglages.get("perso") or []:
+        try:
+            if p["date"] < aujourd_hui.isoformat():
+                continue
+            out.append({"id": str(p["id"]), "matiere": str(p.get("matiere") or "Perso")[:40], "date": p["date"],
+                        "texte": str(p.get("texte") or "")[:300], "perso": True,
+                        "seances": max(1, min(10, int(p.get("n", 1)))), "minutes_seance": max(5, min(180, int(p.get("m", 25))))})
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def _jours_pour(n: int, debut: date, dernier: date) -> list[date]:
+    """n jours bien répartis (un jour sur deux si possible), en finissant la veille du rendu."""
+    fenetre_debut = max(debut, dernier - timedelta(days=2 * n - 2))
+    L = (dernier - fenetre_debut).days + 1
+    if n == 1:
+        return [dernier]
+    return [fenetre_debut + timedelta(days=round(k * (L - 1) / (n - 1))) for k in range(n)]
+
+
 def planifier_devoirs(devoirs: list[dict], evals: list[dict], aujourd_hui: date, config: dict,
                       trop_tard_ce_soir: bool = False) -> list[dict]:
-    """Donne à chaque devoir un créneau de travail AVANT le jour où il est à rendre.
+    """Donne à chaque devoir un (ou plusieurs) créneau(x) de travail AVANT le jour où il est à rendre.
 
-    Le devoir va idéalement 2 jours avant (réglable). Si ce soir-là est déjà chargé,
+    Un devoir en 1 fois va idéalement 2 jours avant (réglable) ; si ce soir-là est déjà chargé,
     il recule vers aujourd'hui pour ne pas dépasser le temps max par soir.
+    Un devoir « en plusieurs fois » (ex. ta créa design en 3 fois) est réparti sur des jours
+    différents, un jour sur deux si possible, la dernière séance la veille du rendu.
     """
+    from .analyse import minutes_devoir
     avance = int(config.get("devoirs_jours_avant", 2))
-    minutes = int(config.get("minutes_par_devoir", 25))
     maxi = int(config.get("minutes_max_par_soir", 100))
     premier_jour = aujourd_hui + timedelta(days=1 if trop_tard_ce_soir else 0)
 
@@ -117,26 +151,37 @@ def planifier_devoirs(devoirs: list[dict], evals: list[dict], aujourd_hui: date,
         if dv.get("eval") or dv.get("fait_ed"):
             continue
         rendu = date.fromisoformat(dv["date"])
-        from .analyse import minutes_devoir
-        m_dv = minutes_devoir(dv.get("texte", ""), dv.get("matiere", "")) if config.get("minutes_par_devoir") in (None, 25) \
+        estime = minutes_devoir(dv.get("texte", ""), dv.get("matiere", "")) if config.get("minutes_par_devoir") in (None, 25) \
             else int(config["minutes_par_devoir"])
+        m_dv = int(dv.get("minutes_seance") or estime)
+        n = max(1, int(dv.get("seances") or 1))
         dernier = rendu - timedelta(days=1)          # au plus tard la veille
         if dernier < aujourd_hui:
             continue
         debut = premier_jour if premier_jour <= dernier else aujourd_hui
-        cible = min(dernier, max(debut, rendu - timedelta(days=avance)))
-        jours = [cible - timedelta(days=k) for k in range((cible - debut).days + 1)]  # cible, puis plus tôt
-        jours += [cible + timedelta(days=k) for k in range(1, (dernier - cible).days + 1)]  # ou plus tard
-        choix = next((d for d in jours if charge.get(d, 0) + m_dv <= maxi), None)
-        if choix is None:
-            choix = min(jours, key=lambda d: charge.get(d, 0))
-        charge[choix] = charge.get(choix, 0) + m_dv
         resume = (dv.get("texte") or "").split("\n")[0].strip()
-        blocs.append({
-            "id": "dv-" + str(dv["id"]), "type": "devoir", "date": choix.isoformat(), "minutes": m_dv,
-            "matiere": dv["matiere"], "pour": dv["date"],
-            "tache": (resume[:110] + "…") if len(resume) > 110 else (resume or "Faire le devoir"),
-        })
+        resume = (resume[:110] + "…") if len(resume) > 110 else (resume or "Faire le devoir")
+        if n == 1:
+            cible = min(dernier, max(debut, rendu - timedelta(days=avance)))
+            cibles = [cible]
+        else:
+            cibles = _jours_pour(n, debut, dernier)
+        tous = [debut + timedelta(days=k) for k in range((dernier - debut).days + 1)]
+        pris: list[date] = []
+        for k, cible in enumerate(cibles):
+            # le jour prévu s'il reste de la place, sinon le plus proche (plus tôt d'abord) pas encore utilisé
+            ordre = sorted(tous, key=lambda d: (abs((d - cible).days), d > cible))
+            libres = [d for d in ordre if d not in pris] or ordre
+            choix = next((d for d in libres if charge.get(d, 0) + m_dv <= maxi), libres[0])
+            pris.append(choix)
+            charge[choix] = charge.get(choix, 0) + m_dv
+            blocs.append({
+                "id": "dv-" + str(dv["id"]) + (f"-{k + 1}" if n > 1 else ""), "dv": str(dv["id"]),
+                "type": "devoir", "date": choix.isoformat(), "minutes": m_dv,
+                "matiere": dv["matiere"], "pour": dv["date"],
+                "tache": resume + (f" (séance {k + 1}/{n})" if n > 1 else ""),
+            })
+        dv["minutes_estimees"] = estime
     return blocs
 
 
@@ -184,6 +229,8 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
 
     fin_groupe: dict[tuple, int] = {}  # (jour, matière, échéance) -> fin de la dernière séance placée
 
+    jours_dv: dict[str, set] = {}
+
     def essayer(jour: str, b: dict) -> bool:
         groupe = (jour, b.get("matiere"), b.get("pour"))
         mini = fin_groupe.get(groupe, -10**6) + int(b.get("ecart", 0)) if b.get("ecart") else -10**6
@@ -192,6 +239,8 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
             if f[1] - depart >= b["minutes"]:
                 b["date"], b["heure"], b["fin"] = jour, _hhmm(depart), _hhmm(depart + b["minutes"])
                 b.pop("en_plus", None)
+                if b.get("dv"):
+                    jours_dv.setdefault(b["dv"], set()).add(jour)
                 f[0] = depart + b["minutes"] + pause
                 fin_groupe[groupe] = depart + b["minutes"]
                 return True
@@ -203,6 +252,9 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         dernier = date.fromisoformat(limite) - timedelta(days=1)
         ordre = [prevu - timedelta(days=k) for k in range((prevu - aujourd_hui).days + 1)]
         ordre += [prevu + timedelta(days=k) for k in range(1, (dernier - prevu).days + 1)]
+        if b.get("dv"):  # devoir en plusieurs fois : éviter un jour où une autre séance du même devoir est déjà
+            deja = jours_dv.setdefault(b["dv"], set())
+            ordre = [j for j in ordre if j.isoformat() not in deja] + [j for j in ordre if j.isoformat() in deja]
         if any(essayer(j.isoformat(), b) for j in ordre if j >= aujourd_hui):
             continue
         # rien ne rentre : sur son jour prévu, après le dernier créneau (ou à 18h)

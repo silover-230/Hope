@@ -105,4 +105,34 @@ assert all(b["minutes"] <= 15 for b in plan) and "nombres" in plan[1]["tache"]
 print("4. Éval par cœur (nombres en portugais) :", an["resume"])
 for j, bs in sorted(par_jour.items()):
     print("   ", j, [(b["heure"], b["minutes"], b["tache"][:48]) for b in bs])
+# ---- 5. devoir « en plusieurs fois » + devoir ajouté sur le site (reçu chiffré via ntfy)
+import json as _json
+from hope import sync as _sync
+from hope.coffre import chiffrer as _chiffrer
+from hope.plan import appliquer_reglages, planifier_devoirs
+reg = {"t": 5, "decoupes": {"42": {"n": 3, "m": 45}},
+       "perso": [{"id": "p1", "matiere": "Création design", "date": "2026-12-18", "texte": "Finir la planche", "n": 3, "m": 30}]}
+class _Rep:
+    def __init__(self, t): self.text = t
+    def raise_for_status(self): pass
+_ligne = _json.dumps({"event": "message", "message": _json.dumps(_chiffrer(reg, "papillon42"))})
+_vieux = _json.dumps({"event": "message", "message": "pas chiffré"})
+_orig = _sync.requests.get
+_sync.requests.get = lambda *a, **k: _Rep(_vieux + "\n" + _ligne)
+donnees_r = {"reglages": {"t": 1, "decoupes": {}, "perso": []}}
+_sync.lire_reglages(donnees_r, "sujet-test", "papillon42")
+_sync.requests.get = _orig
+assert donnees_r["reglages"]["t"] == 5 and donnees_r["reglages"]["perso"][0]["id"] == "p1"
+dvs = appliquer_reglages([{"id": 42, "matiere": "Création design", "date": "2026-12-21", "texte": "Planche"}],
+                         donnees_r["reglages"], AUJ)
+bl = planifier_devoirs(dvs, [], AUJ, {})
+for dvid in ("42", "p1"):
+    jours = [b["date"] for b in bl if b["dv"] == dvid]
+    assert len(jours) == 3 and len(set(jours)) == 3, (dvid, jours)
+fen = {f"2026-12-{j}": [(17 * 60, 19 * 60)] for j in range(10, 21)}
+placer_dans_creneaux([], bl, fen, AUJ, {})
+for dvid in ("42", "p1"):
+    jours = [b["date"] for b in bl if b["dv"] == dvid]
+    assert len(set(jours)) == 3, (dvid, jours)
+print("5. En plusieurs fois + devoir ajouté sur le site :", [(b["id"], b["date"], b.get("heure")) for b in bl])
 print("Tout est vert ✅ (emploi du temps)")
