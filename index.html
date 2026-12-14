@@ -365,7 +365,11 @@ $("#oublier").addEventListener("click", () => { store.del("hope-code"); location
    Gardés sur cet appareil, et envoyés chiffrés (avec ton code) à Hope sur GitHub via ntfy,
    pour que tes notifs suivent aussi (à la prochaine synchro, en général moins de 30 min). */
 const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}};
-let REG = store.get("hope-reglages", REG_VIDE);
+// anciennes versions enregistrées sans « caches » (ou abîmées) : on complète, sinon tout le site plantait
+const nettoyerRegInit = r => (r && typeof r === "object")
+  ? {t: +r.t || 0, decoupes: r.decoupes || {}, perso: Array.isArray(r.perso) ? r.perso : [], caches: r.caches || {}}
+  : {...REG_VIDE};
+let REG = nettoyerRegInit(store.get("hope-reglages", REG_VIDE));
 const sujetReg = () => D && D.ntfy ? `https://ntfy.sh/${encodeURIComponent(D.ntfy)}-reglages` : null;
 function nettoyerReg(r){
   const t = iso(auj());
@@ -898,7 +902,15 @@ function rendreEtat(){
   }
 }
 
-function rendre(){ rendreEtat(); rendreSemaine(); rendreEvals(); rendreDevoirs(); if ($("#detail").classList.contains("ouvert") && dernierDetail) ouvrirDetail(dernierDetail); }
+function rendre(){
+  // si une partie plante, les autres s'affichent quand même (et on voit l'erreur au lieu d'une page vide)
+  for (const [f, el] of [[rendreEtat, null], [rendreSemaine, "#vue-semaine"], [rendreEvals, "#vue-evals"], [rendreDevoirs, "#vue-devoirs"]]) {
+    try { f(); } catch (e) {
+      console.error(e);
+      if (el) $(el).innerHTML = `<div class="vide" style="margin-top:18px">😬 Oups, Hope a buggé ici : ${esc(String(e && e.message || e))}<br>Envoie ce message à Claude.</div>`;
+    }
+  }
+  if ($("#detail").classList.contains("ouvert") && dernierDetail) ouvrirDetail(dernierDetail); }
 let dernierDetail = null;
 
 /* ---------- fiche ---------- */
