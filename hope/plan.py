@@ -108,8 +108,11 @@ def appliquer_reglages(devoirs: list[dict], reglages: dict | None, aujourd_hui: 
     """
     reglages = reglages or {}
     decoupes = reglages.get("decoupes") or {}
+    caches = reglages.get("caches") or {}
     out = []
     for dv in devoirs:
+        if "dv-" + str(dv.get("id")) in caches:  # devoir supprimé sur le site
+            continue
         dv = dict(dv)
         r = decoupes.get(str(dv.get("id")))
         if r and r.get("n") not in (None, "auto"):
@@ -294,6 +297,9 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
             continue
         # rien ne rentre : sur son jour prévu, après le dernier créneau (ou à 18h)
         jour = max(prevu, aujourd_hui).isoformat()
+        if jour >= limite:  # plus aucun jour avant l'éval / le rendu : on ne rattrape pas le jour J
+            b["saute"] = True
+            continue
         if not fenetres.get(jour):
             # jour pris (aucun créneau Devoirs) : on déborde plutôt sur le jour possible le plus proche
             possibles = [j for j in ordre if j >= aujourd_hui and fenetres.get(j.isoformat())]

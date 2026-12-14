@@ -181,12 +181,17 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
             e["analyse"] = analyser(e["matiere"], e.get("annonce", ""))
             e["plan"] = construire_plan(e["cle"], date.fromisoformat(e["date"]), today, config,
                                         trop_tard_ce_soir=now.time() >= time(21, 0), analyse=e["analyse"])
-    for e in evals:  # on oublie les séances d'éval des jours passés
-        e["plan"] = [b for b in e.get("plan", []) if b["date"] >= today.isoformat()] or e.get("plan", [])
+    caches = (donnees.get("reglages") or {}).get("caches") or {}
+    for e in evals:
+        # on oublie les séances des jours passés, et jamais de révision le jour J (ni après)
+        e["plan"] = [b for b in e.get("plan", []) if today.isoformat() <= b["date"] < e["date"] and b["id"] not in caches]
+        if "ev-" + e["cle"] in caches:  # éval supprimée sur le site
+            e["plan"] = []
         for b in e["plan"]:
             b["matiere"], b["pour"] = e["matiere"], e["date"]
     tous_devoirs = appliquer_reglages(donnees.get("devoirs", []), donnees.get("reglages"), today)
     blocs = planifier_devoirs(tous_devoirs, evals, today, config, trop_tard_ce_soir=now.time() >= time(21, 0))
+    blocs = [b for b in blocs if b["id"] not in caches]  # séances supprimées sur le site
     estimes = {str(d["id"]): d.get("minutes_estimees") for d in tous_devoirs}
     for d in donnees.get("devoirs", []):  # le site s'en sert pour refaire le même calcul
         if estimes.get(str(d.get("id"))):
@@ -341,7 +346,8 @@ def lire_reglages(donnees: dict, sujet: str, code: str) -> None:
             reg = dechiffrer(json.loads(corps), code)
             if isinstance(reg, dict) and int(reg.get("t", 0)) > meilleur:
                 meilleur = int(reg["t"])
-                donnees["reglages"] = {"t": meilleur, "decoupes": reg.get("decoupes") or {}, "perso": reg.get("perso") or []}
+                donnees["reglages"] = {"t": meilleur, "decoupes": reg.get("decoupes") or {}, "perso": reg.get("perso") or [],
+                                       "caches": reg.get("caches") or {}}
         except Exception:
             continue  # message illisible (pas chiffré avec ton code) : ignoré
 

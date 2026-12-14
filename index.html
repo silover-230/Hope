@@ -364,7 +364,7 @@ $("#oublier").addEventListener("click", () => { store.del("hope-code"); location
 /* ---------- tes réglages : devoirs ajoutés par toi + devoirs « en plusieurs fois » ----------
    Gardés sur cet appareil, et envoyés chiffrés (avec ton code) à Hope sur GitHub via ntfy,
    pour que tes notifs suivent aussi (à la prochaine synchro, en général moins de 30 min). */
-const REG_VIDE = {t:0, decoupes:{}, perso:[]};
+const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}};
 let REG = store.get("hope-reglages", REG_VIDE);
 const sujetReg = () => D && D.ntfy ? `https://ntfy.sh/${encodeURIComponent(D.ntfy)}-reglages` : null;
 function nettoyerReg(r){
@@ -372,7 +372,9 @@ function nettoyerReg(r){
   const perso = (r.perso || []).filter(p => p.date >= t);
   const decoupes = {};
   for (const [k, v] of Object.entries(r.decoupes || {})) if (!v.date || v.date >= t) decoupes[k] = v;
-  return {t: r.t || 0, decoupes, perso};
+  const caches = {};
+  for (const [k, v] of Object.entries(r.caches || {})) if (!v || v >= t) caches[k] = v;
+  return {t: r.t || 0, decoupes, perso, caches};
 }
 async function envoyerReg(){
   const url = sujetReg(); if (!url || !CODE) return false;
@@ -416,7 +418,7 @@ function toast(txt){
 /* tous les devoirs : ceux d'École Directe + les tiens, avec le nombre de séances choisi */
 function devoirsTous(){
   const t = iso(auj());
-  const out = (D.devoirs || []).map(d => {
+  const out = (D.devoirs || []).filter(d => !(("dv-" + d.id) in REG.caches)).map(d => {
     const r = REG.decoupes[String(d.id)];
     return r && r.n !== "auto" ? {...d, seances: r.n, minutes_seance: r.m} : {...d};
   });
@@ -583,6 +585,7 @@ function placerLocalement(blocs){
     }
     if (place) continue;
     let j = b.date < tIso ? tIso : b.date;
+    if (j >= b.pour) { b.saute = true; continue; }  // plus de jour avant l'éval / le rendu : rien le jour J
     if (!(fen[j] || []).length) j = ordre.find(x => (fen[x] || []).length) || j;
     if (deborde[j] === undefined) deborde[j] = Math.max(18 * 60, ...(fen[j] || []).map(f => f[1]));
     Object.assign(b, {date: j, heure: hhmm(deborde[j]), en_plus: true}); deborde[j] += b.minutes + 5;
@@ -591,11 +594,13 @@ function placerLocalement(blocs){
 }
 
 /* ---------- rendu ---------- */
+const evalsVisibles = () => (D.evals || []).filter(e => !(("ev-" + e.cle) in REG.caches));
 function tousLesBlocs(){
   const out = [];
-  for (const e of D.evals || []) for (const b of e.plan || [])
-    out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
-  for (const b of planifierDevoirs()) out.push(b);
+  for (const e of evalsVisibles()) for (const b of e.plan || [])
+    if (b.date < e.date && !(b.id in REG.caches))   // jamais de révision le jour J
+      out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
+  for (const b of planifierDevoirs()) if (!(b.id in REG.caches)) out.push(b);
   placerLocalement(out);
   return out.filter(b => !b.saute).sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
 }
@@ -668,7 +673,7 @@ function rendreSemaine(){
   // bandeau des 7 jours : on choisit le jour à afficher
   const bandeau = jours.map(j => {
     const d = deIso(j), n = blocs.filter(b => b.date === j).length;
-    const ev = (D.evals || []).some(e => e.date === j);
+    const ev = evalsVisibles().some(e => e.date === j);
     return `<button class="jour-btn ${j === jourSel ? "sel" : ""} ${j === tIso ? "auj" : ""} ${j < tIso ? "passe" : ""}" data-choisir="${j}">
       <span class="nom">${d.toLocaleDateString("fr-FR", {weekday: "short"}).replace(".", "")}</span>
       <span class="num">${d.getDate()}</span>
@@ -677,7 +682,7 @@ function rendreSemaine(){
 
   // le jour choisi, en grand
   const j = jourSel, ici = blocs.filter(b => b.date === j);
-  const evals = (D.evals || []).filter(e => e.date === j);
+  const evals = evalsVisibles().filter(e => e.date === j);
   const rendus = devoirsTous().filter(d => d.date === j && !d.eval);
   const total = ici.reduce((s, b) => s + b.minutes, 0);
   const nom = deIso(j).toLocaleDateString("fr-FR", {weekday: "long", day: "numeric", month: "long"});
@@ -722,6 +727,7 @@ function ouvrirDetail(id){
     <div class="boutons">
       <button class="btn jaune" data-go="${b.minutes}" data-label="${esc(b.matiere + " : " + b.tache)}">▶ Lancer ${b.minutes} min</button>
       <button class="btn" data-coche="${esc(b.id)}">${estFait(b.id) ? "Pas encore fait ↺" : "C'est fait ✓"}</button>
+      <button class="btn" data-cacher="${esc(b.id)}" data-limite="${esc(b.pour || b.date)}">🗑️ Supprimer cette séance</button>
       ${ev ? (ev.fiche ? `<button class="btn" data-fiche="${iEval}">✨ Fiche</button>` : `<button class="btn" data-claude="${iEval}">✨ Fiche avec Claude</button>`) : ""}
       <button class="btn" data-fermer>Fermer</button>
     </div>`;
@@ -762,7 +768,8 @@ function itemDevoir(d){
       ${(d.docs||[]).length ? `<div class="meta" style="margin-top:6px">📎 ${d.docs.map(esc).join(", ")}</div>` : ""}
       ${!d.eval && !d.fait_ed && ss.length ? `<div class="actions-dv">
         <button class="btn petit" data-decouper="${esc(d.id)}">✂️ Changer</button>
-        ${d.perso ? `<button class="btn petit" data-suppr="${esc(d.id)}">🗑️ Supprimer</button>` : ""}</div>` : ""}
+        ${d.perso ? `<button class="btn petit" data-suppr="${esc(d.id)}">🗑️ Supprimer</button>`
+          : `<button class="btn petit" data-cacher="dv-${esc(d.id)}" data-limite="${esc(d.date)}">🗑️ Supprimer</button>`}</div>` : ""}
     </div>
   </div>`;
 }
@@ -840,10 +847,10 @@ function ouvrirAjout(jour){
 }
 
 function rendreEvals(){
-  const evals = D.evals || [];
+  const evals = evalsVisibles();
   if (!evals.length){ $("#vue-evals").innerHTML = `<div class="vide" style="margin-top:18px">Aucune éval à l'horizon 🌈</div>`; return; }
   $("#vue-evals").innerHTML = `<h2>Tes évals</h2>` + evals.map((e, i) => {
-    const n = joursAvant(e.date), plan = e.plan || [];
+    const ri = D.evals.indexOf(e), n = joursAvant(e.date), plan = tousLesBlocs().filter(b => b.type !== "devoir" && b.pour === e.date && b.matiere === e.matiere);
     const faits = plan.filter(b => estFait(b.id)).length;
     const parJour = {};
     for (const b of plan) (parJour[b.date] ||= []).push({...b, matiere:e.matiere, dateEval:e.date});
@@ -859,7 +866,8 @@ function rendreEvals(){
       <div class="meta" style="margin-top:6px">${faits}/${plan.length} blocs faits</div>
       <div class="boutons">
         <button class="btn" data-plan="${i}">📅 Voir le plan</button>
-        ${e.fiche ? `<button class="btn jaune" data-fiche="${i}">✨ Fiche</button>` : `<button class="btn jaune" data-claude="${i}">✨ Fiche avec Claude</button>`}
+        ${e.fiche ? `<button class="btn jaune" data-fiche="${ri}">✨ Fiche</button>` : `<button class="btn jaune" data-claude="${ri}">✨ Fiche avec Claude</button>`}
+        <button class="btn" data-cacher="ev-${esc(e.cle)}" data-limite="${esc(e.date)}">🗑️ Supprimer</button>
       </div>
       <div class="plan" id="plan-${i}" hidden>
         ${Object.entries(parJour).map(([d, bs]) => `<div class="jour-plan">${esc(dateLongue(d))}</div><div class="liste">${bs.map(b => itemBloc(b, false)).join("")}</div>`).join("")}
@@ -875,7 +883,8 @@ function rendreDevoirs(){
   const dates = Object.keys(parDate).sort();
   $("#vue-devoirs").innerHTML = `<div class="ajout-haut"><button class="btn jaune" data-ajout="">➕ Ajouter un devoir</button></div>` + (dates.length
     ? dates.map(d => `<h2>Pour ${esc(quand(d))}</h2><div class="liste">${parDate[d].map(itemDevoir).join("")}</div>`).join("")
-    : `<div class="vide" style="margin-top:18px">Aucun devoir noté pour l'instant.</div>`);
+    : `<div class="vide" style="margin-top:18px">Aucun devoir noté pour l'instant.</div>`)
+    + (Object.keys(REG.caches).length ? `<div class="ajout-haut"><button class="btn" data-remettre>♻️ Remettre ce que j'ai supprimé (${Object.keys(REG.caches).length})</button></div>` : "");
 }
 
 function rendreEtat(){
@@ -918,6 +927,14 @@ document.addEventListener("keydown", ev => { if (ev.key === "Escape") { fermerFi
 /* ---------- clics ---------- */
 $("#detail").addEventListener("click", ev => {
   if (ev.target === $("#detail") || ev.target.closest("[data-fermer]")) { dernierDetail = null; return fermerDetail(); }
+  const ca = ev.target.closest("[data-cacher]");
+  if (ca){
+    if (ca.dataset.sur !== "1") { ca.dataset.sur = "1"; ca.textContent = "🗑️ Sûr ? Re-clique"; return; }
+    REG.caches[ca.dataset.cacher] = ca.dataset.limite || "";
+    dernierDetail = null; fermerDetail();
+    return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
+  }
+  if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
   const ch = ev.target.closest("[data-chip]");
   if (ch){ ch.parentElement.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === ch)); return resumeDecoupe(); }
   const sd = ev.target.closest("[data-sauver-dec]");
@@ -965,6 +982,14 @@ $("#app").addEventListener("click", ev => {
   if (ch){ jourSel = ch.dataset.choisir; rendreSemaine(); return; }
   const bl = ev.target.closest("[data-bloc]");
   if (bl){ dernierDetail = bl.dataset.bloc; ouvrirDetail(dernierDetail); return; }
+  const ca = ev.target.closest("[data-cacher]");
+  if (ca){
+    if (ca.dataset.sur !== "1") { ca.dataset.sur = "1"; ca.textContent = "🗑️ Sûr ? Re-clique"; return; }
+    REG.caches[ca.dataset.cacher] = ca.dataset.limite || "";
+    dernierDetail = null; fermerDetail();
+    return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
+  }
+  if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
   const aj = ev.target.closest("[data-ajout]");
   if (aj) return ouvrirAjout(aj.dataset.ajout);
   const dc = ev.target.closest("[data-decouper]");

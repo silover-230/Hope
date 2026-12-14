@@ -151,4 +151,28 @@ assert "2026-12-12" not in jours and len(jours) == len(set(jours)) == 6, jours
 an = analyser("Création design", "Évaluation : planche typographie")
 assert an["genre"] == "design" and an.get("chaque_jour")
 print("6. Planche de créa : chaque jour sauf le samedi pris :", jours, "|", an["resume"])
+# ---- 7. le jour de l'éval : AUCUNE révision ce jour-là (bug du portugais) + suppressions faites sur le site
+from hope.analyse import ANALYSE_V as _AV
+an_pt = analyser("Portugais", "Évaluation : les nombres de 1 à 100")
+plan_pt = construire_plan("pt", date(2026, 12, 14), date(2026, 12, 10), {}, analyse=an_pt)
+assert all(b["date"] < "2026-12-14" for b in plan_pt)
+cfg = json.loads(Path("config.json").read_text())
+fen_j = {f"2026-12-{j}": [{"type": "v", "debut": 17 * 60, "fin": 19 * 60}] for j in range(14, 30)}
+donnees_j = {"evals": [{"cle": "pt", "matiere": "Portugais", "date": "2026-12-14", "annonce": "les nombres", "analyse": an_pt,
+                        "plan": plan_pt},
+                       {"cle": "fr", "matiere": "Français", "date": "2026-12-18", "annonce": "séquence 3",
+                        "analyse": analyser("Français", "séquence 3"),
+                        "plan": construire_plan("fr", date(2026, 12, 18), date(2026, 12, 14), {}, analyse=analyser("Français", "séquence 3"))}],
+             "devoirs": [{"id": 9, "matiere": "Maths", "date": "2026-12-17", "texte": "Exercices 3 et 4"},
+                         {"id": 10, "matiere": "SVT", "date": "2026-12-17", "texte": "Lire le doc"}],
+             "edt_jours": fen_j,
+             "reglages": {"t": 3, "decoupes": {}, "perso": [], "caches": {"dv-10": "2026-12-17", "ev-fr": "2026-12-18"}}}
+sync.replanifier(donnees_j, cfg, datetime(2026, 12, 14, 7, 38))
+pt = next(e for e in donnees_j["evals"] if e["cle"] == "pt")
+assert pt["plan"] == [], pt["plan"]                     # rien à réviser le jour J
+fr = next(e for e in donnees_j["evals"] if e["cle"] == "fr")
+assert fr["plan"] == []                                  # éval supprimée sur le site
+ids = [b["id"] for b in donnees_j.get("blocs_devoirs", [])]
+assert "dv-9" in ids and not any(i.startswith("dv-10") for i in ids), ids
+print("7. Jour de l'éval de portugais : 0 séance ; devoir et éval supprimés ignorés : OK")
 print("Tout est vert ✅ (emploi du temps)")
