@@ -51,6 +51,31 @@ def lire_depuis_supabase(email: str, motdepasse: str, http=None) -> dict:
     return etat
 
 
+# Tes vacances (dates données par toi) : « debut » = premier jour sans cours, « fin » = jour de la rentrée.
+# Modifiables dans Hope (Emploi du temps > ⋯ > Mes vacances) : elles sont alors dans etat["vacances"].
+VACANCES_DEFAUT = [
+    {"nom": "Vacances de Noël", "debut": "2026-12-17", "fin": "2027-01-04"},
+    {"nom": "Vacances d'hiver", "debut": "2027-02-13", "fin": "2027-03-01"},
+    {"nom": "Vacances de printemps", "debut": "2027-04-10", "fin": "2027-04-26"},
+    {"nom": "Pont de l'Ascension", "debut": "2027-05-05", "fin": "2027-05-10"},
+    {"nom": "Grandes vacances", "debut": "2027-07-03", "fin": "2027-09-02"},
+]
+
+
+def vacances_du_jour(etat: dict, jour: date) -> dict | None:
+    liste = etat.get("vacances")
+    if not isinstance(liste, list):
+        liste = VACANCES_DEFAUT
+    j = jour.isoformat()
+    for v in liste:
+        try:
+            if v["debut"] <= j < v["fin"]:
+                return v
+        except (KeyError, TypeError):
+            continue
+    return None
+
+
 def lundi(d: date) -> date:
     return d - timedelta(days=d.weekday())
 
@@ -76,6 +101,10 @@ def creneaux_du_jour(etat: dict, jour: date, aujourd_hui: date) -> list[dict]:
     elif meme_semaine and (etat.get("manques") or {}).get(cle):
         items = list((weeks.get("manque") or [[]] * 7)[di]) + list((etat.get("manqueAjouts") or {}).get(cle) or [])
         statut = "manque"
+    elif vacances_du_jour(etat, jour) and weeks.get("vac"):
+        semaine = weeks["vac"]                      # jour de vacances : ton modèle « Jour de vacances »
+        items = semaine[di] if di < len(semaine) else []
+        statut = "vacances"
     else:
         semaine = weeks.get(type_de_semaine(etat, jour, aujourd_hui)) or []
         items = semaine[di] if di < len(semaine) else []

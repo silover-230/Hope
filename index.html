@@ -237,6 +237,10 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .e-chk input{width:24px;height:24px;accent-color:var(--framboise);flex:none}
 .e-err{color:var(--tomate);font-weight:900;margin:8px 0 0}
 .e-suppr{margin-left:auto;color:var(--tomate)}
+.pastille.e-vac{background:#bfe8ff;font-weight:900}
+.e-dates{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.e-dates input{padding:10px 8px!important;font-size:15px!important}
+.e-vac-ligne{background:var(--carte);border:3px solid var(--encre);border-radius:var(--r-l);padding:4px 14px 14px;margin-top:12px}
 
 /* ---------- détail d'un créneau ---------- */
 #detail{position:fixed;inset:0;background:#3b2a3366;z-index:15;display:none;align-items:flex-end;justify-content:center}
@@ -571,6 +575,16 @@ function typeSemaine(st, jIso){
   if ((act === "paire" || act === "impaire") && Math.abs(ecart) % 2 === 1) return act === "paire" ? "impaire" : "paire";
   return st.weeks[act] ? act : "paire";
 }
+const VACANCES_DEFAUT = [
+  {nom: "Vacances de Noël", debut: "2026-12-17", fin: "2027-01-04"},
+  {nom: "Vacances d'hiver", debut: "2027-02-13", fin: "2027-03-01"},
+  {nom: "Vacances de printemps", debut: "2027-04-10", fin: "2027-04-26"},
+  {nom: "Pont de l'Ascension", debut: "2027-05-05", fin: "2027-05-10"},
+  {nom: "Grandes vacances", debut: "2027-07-03", fin: "2027-09-02"}];
+function vacancesDu(st, jIso){   // « debut » = premier jour sans cours, « fin » = jour de la rentrée
+  const liste = Array.isArray(st && st.vacances) ? st.vacances : VACANCES_DEFAUT;
+  return liste.find(v => v && v.debut <= jIso && jIso < v.fin) || null;
+}
 function creneauxLocaux(st, jIso){
   const di = (deIso(jIso).getDay() + 6) % 7;
   const cle = iso(lundiDe(auj())) + "|" + di;
@@ -578,6 +592,7 @@ function creneauxLocaux(st, jIso){
   let items, statut = "normal";
   if (meme && (st.videOn || {})[cle] && (st.jourVides || {})[cle]) { items = st.jourVides[cle]; statut = "vide"; }
   else if (meme && (st.manques || {})[cle]) { items = ((st.weeks.manque || [])[di] || []).concat((st.manqueAjouts || {})[cle] || []); statut = "manque"; }
+  else if (vacancesDu(st, jIso) && st.weeks.vac) { items = st.weeks.vac[di] || []; statut = "vacances"; }
   else items = (st.weeks[typeSemaine(st, jIso)] || [])[di] || [];
   const out = items.filter(it => Number.isFinite(+it.s) && Number.isFinite(+it.d))
     .map(it => ({debut: +it.s, fin: +it.s + +it.d, type: it.k || "a", nom: it.l || "", detail: it.det || "", statut}))
@@ -591,6 +606,8 @@ function edtJour(jIso){
 }
 function nomSemaine(jIso){
   const st = edtLocal();
+  const v = st ? vacancesDu(st, jIso) : null;
+  if (v) return "🏖️ " + v.nom;
   const t = st ? typeSemaine(st, jIso) : (D.edt_info || {}).semaine;
   return {paire: "Semaine paire", impaire: "Semaine impaire", vac: "Vacances", manque: "Cours manqués", vide: "Semaine vide"}[t] || "";
 }

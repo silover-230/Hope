@@ -35,6 +35,7 @@ AUJ = date(2026, 12, 10)  # jeudi
 LUNDI = "2026-12-07"
 etat = {"week": "paire", "weeks": {"paire": SEMAINE, "impaire": SEMAINE, "vac": [[it("17:00", "20:00", "v", "Devoirs de vacances")]] * 7},
         # samedi 12 décembre : journée prise (Jour vide, avec juste « Tristan »)
+        "vacances": [],   # ces tests-là parlent des semaines de cours
         "videOn": {f"{LUNDI}|5": True}, "jourVides": {f"{LUNDI}|5": [it("10:00", "23:00", "a", "Journée avec Tristan")]}}
 
 # ---- 1. lecture de l'emploi du temps
@@ -175,4 +176,16 @@ assert fr["plan"] == []                                  # éval supprimée sur 
 ids = [b["id"] for b in donnees_j.get("blocs_devoirs", [])]
 assert "dv-9" in ids and not any(i.startswith("dv-10") for i in ids), ids
 print("7. Jour de l'éval de portugais : 0 séance ; devoir et éval supprimés ignorés : OK")
+# ---- 8. vacances : ces jours-là, le modèle « Jour de vacances » remplace la semaine paire/impaire
+etat_v = dict(etat); etat_v.pop("vacances")          # sans liste à elle : les dates données par Siloé
+assert edt.vacances_du_jour(etat_v, date(2026, 12, 17))["nom"] == "Vacances de Noël"
+assert edt.vacances_du_jour(etat_v, date(2027, 1, 4)) is None                     # jour de la rentrée : cours
+noel = edt.creneaux_du_jour(etat_v, date(2026, 12, 21), AUJ)
+assert [c["nom"] for c in noel] == ["Devoirs de vacances"] and noel[0]["statut"] == "vacances"
+assert edt.fenetres_devoirs(noel) == [(17 * 60, 20 * 60)]
+rentree = edt.creneaux_du_jour(etat_v, date(2027, 1, 4), AUJ)
+assert "Cours" in [c["nom"] for c in rentree]
+etat_v["vacances"] = [{"nom": "Noël", "debut": "2026-12-19", "fin": "2027-01-04"}]   # liste modifiée dans Hope
+assert edt.vacances_du_jour(etat_v, date(2026, 12, 17)) is None
+print("8. Vacances (Noël du 17/12 au 4/01, rentrée le 4) et liste modifiable : OK")
 print("Tout est vert ✅ (emploi du temps)")
