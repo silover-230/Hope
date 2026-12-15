@@ -186,7 +186,57 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 .jour-unique .creneau{font-size:14.5px;padding:7px 12px;border-radius:14px}
 .jour-unique .fen-tete{font-size:14px}
 .jour-unique .case .t{-webkit-line-clamp:2}
-#vue-edt iframe{width:100%;height:calc(100vh - 200px);min-height:560px;border:3px solid var(--encre);border-radius:var(--r-l);background:#fff}
+/* ---------- emploi du temps intégré (emploi.js) ---------- */
+.e-tete{display:flex;align-items:center;gap:10px;margin:18px auto 10px}
+.e-titre{flex:1;display:flex;flex-direction:column;min-width:0}
+.e-titre h2{margin:0 4px}
+.e-statut{font-size:13.5px;font-weight:800;color:var(--doux);margin:2px 4px 0}
+.e-statut.ok{color:#5f7a1c}.e-statut.ko{color:#b4532a}
+.e-menu-wrap{position:relative}
+.e-menu{position:absolute;right:0;top:56px;z-index:12;background:var(--carte);border:3px solid var(--encre);border-radius:var(--r-l);padding:12px;
+  display:flex;flex-direction:column;align-items:stretch;gap:10px;width:max-content;max-width:86vw;box-shadow:0 6px 0 var(--encre)}
+.e-menu[hidden]{display:none}
+.e-semaines{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:0 auto 14px}
+.e-semaines .chip,.e-actions .chip{font-size:14.5px;padding:7px 12px}
+.e-jour-tete{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.e-jour-tete h2{margin:2px 4px;flex:1}
+.e-jour-tete small{font-size:16px;color:var(--doux);font-weight:800}
+.e-actions{display:flex;flex-wrap:wrap;gap:8px}
+.e-liste{display:flex;flex-direction:column;gap:9px;margin-top:6px}
+.e-wrap{position:relative;transition:transform .12s ease;-webkit-touch-callout:none}
+.e-case{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;background:var(--e);border:3px solid var(--encre);border-radius:20px;
+  padding:10px 60px 10px 14px;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.e-case.k-d{color:#fff}
+.e-case.k-t{border-style:dashed}
+.e-case .e-h{font-size:13.5px;font-weight:900;opacity:.85}
+.e-case .e-l{font-size:17.5px;font-weight:900;line-height:1.2}
+.e-case .e-d{font-size:14.5px;font-weight:700;opacity:.9}
+.e-case.fait{background:#ece7e0;color:var(--doux)}
+.e-case.fait .e-l,.e-case.fait .e-d,.e-case.fait .e-h{text-decoration:line-through}
+.e-case:disabled{cursor:default;color:inherit}
+.e-ck{position:absolute;right:12px;top:50%;transform:translateY(-50%);margin:0}
+.e-ck.on{background:var(--ok)}
+.e-wrap.presse{transform:scale(.97);transition:transform .3s ease}
+.e-wrap.glisse-autre{transition:transform .2s cubic-bezier(.22,.61,.36,1)}
+.e-wrap.lift{z-index:5;transition:none;will-change:transform}
+.e-wrap.lift .e-case{box-shadow:0 10px 0 var(--encre)}
+.e-ajout{align-self:center;margin-top:8px}
+.e-aide{margin-top:14px!important;font-size:14px}
+#e-feuille{position:fixed;inset:0;background:#3b2a3366;z-index:16;display:none;align-items:flex-end;justify-content:center}
+#e-feuille.ouvert{display:flex}
+#e-feuille .feuille{background:var(--fond);width:min(580px,100%);border-radius:32px 32px 0 0;border:4px solid var(--encre);border-bottom:0;
+  padding:20px 18px calc(24px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+#e-feuille h3{font-size:24px;font-weight:900;margin:8px 0 4px}
+#e-feuille .boutons{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.e-heures{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.e-heures .champ:last-child{grid-column:1/-1;max-width:50%}
+.e-heures input{padding:10px 8px!important;font-size:16px!important}
+.chip.e-coul{background:var(--e)}
+.chip.e-coul.on{background:var(--e);box-shadow:0 0 0 3px var(--fond),0 0 0 6px var(--encre)}
+.e-chk{display:flex;gap:10px;align-items:center;font-weight:800;margin-top:10px}
+.e-chk input{width:24px;height:24px;accent-color:var(--framboise);flex:none}
+.e-err{color:var(--tomate);font-weight:900;margin:8px 0 0}
+.e-suppr{margin-left:auto;color:var(--tomate)}
 
 /* ---------- détail d'un créneau ---------- */
 #detail{position:fixed;inset:0;background:#3b2a3366;z-index:15;display:none;align-items:flex-end;justify-content:center}
@@ -252,10 +302,7 @@ h2{font-size:22px;font-weight:900;margin:26px 4px 12px}
 
   </div>
   <section id="vue-semaine"></section>
-  <section id="vue-edt" hidden>
-    <p class="sous" style="margin:14px 4px 8px">Ton emploi du temps de base. Ce que tu changes ici (semaine paire ou impaire, « Jour vide » quand ta journée est prise, créneaux « Devoirs »…) est pris en compte tout de suite dans « Ma semaine ».</p>
-    <iframe id="cadre-edt" title="Mon emploi du temps" loading="lazy"></iframe>
-  </section>
+  <section id="vue-edt" hidden></section>
   <section id="vue-evals" class="etroit" hidden></section>
   <section id="vue-devoirs" class="etroit" hidden></section>
 
@@ -353,6 +400,7 @@ async function ouvrir(code, garder){
   if (garder) store.set("hope-code", code);
   CODE = code;
   $("#verrou").hidden = true; $("#app").hidden = false;
+  if (window.EmploiDuTemps) EmploiDuTemps.demarrer();   // dernière version de ton emploi du temps (compte en ligne)
   rendre();
   synchroReglages();
   return true;
@@ -531,9 +579,11 @@ function creneauxLocaux(st, jIso){
   if (meme && (st.videOn || {})[cle] && (st.jourVides || {})[cle]) { items = st.jourVides[cle]; statut = "vide"; }
   else if (meme && (st.manques || {})[cle]) { items = ((st.weeks.manque || [])[di] || []).concat((st.manqueAjouts || {})[cle] || []); statut = "manque"; }
   else items = (st.weeks[typeSemaine(st, jIso)] || [])[di] || [];
-  return items.filter(it => Number.isFinite(+it.s) && Number.isFinite(+it.d))
+  const out = items.filter(it => Number.isFinite(+it.s) && Number.isFinite(+it.d))
     .map(it => ({debut: +it.s, fin: +it.s + +it.d, type: it.k || "a", nom: it.l || "", detail: it.det || "", statut}))
     .sort((a, b) => a.debut - b.debut);
+  out.statut = statut;   // pour savoir qu'un jour vide est « pris » même s'il ne contient rien
+  return out;
 }
 function edtJour(jIso){
   const st = edtLocal();
@@ -625,13 +675,13 @@ function caseBloc(b){
 }
 
 /* ---------- journée complète (emploi du temps) avec les blocs Hope dans les créneaux Devoirs ---------- */
-const COUL_EDT = {c:"#f6d0d3", v:"#fde7c4", r:"#ffd9e5", f:"#fbf3dd", a:"#eef0ff", o:"#ead7db", s:"#e3f4ea", t:"#eceae6"};
+const COUL_EDT = {c:"#ffdbe5", v:"#fff0b3", r:"#ffe2c8", f:"#e5f5da", a:"#e1eaff", o:"#efe4f9", s:"#d9f4ea", t:"#f1ece3", d:"#e6dee2"};
 const hm = m => `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`.replace("h00", "h");
 const enMin = h => { const [a, b] = h.split(":").map(Number); return a * 60 + b; };
 function journee(j, ici){
   const edt = edtJour(j);
   if (!edt) return ici.length ? ici.map(caseBloc).join("") : `<div class="libre">Libre 🌿</div>`;
-  const pris = edt.length && edt[0].statut === "vide";
+  const pris = edt.statut === "vide" || (edt.length && edt[0].statut === "vide");
   const restants = ici.slice();
   let html = pris ? `<div class="marque pris">🙅‍♀️ Journée prise</div>` : "";
   for (const c of edt) {
@@ -984,7 +1034,7 @@ $("#app").addEventListener("click", ev => {
   if (tab){
     document.querySelectorAll("[data-vue]").forEach(b => b.setAttribute("aria-selected", b === tab));
     for (const v of ["semaine", "edt", "evals", "devoirs"]) $("#vue-" + v).hidden = v !== tab.dataset.vue;
-    if (tab.dataset.vue === "edt" && !$("#cadre-edt").getAttribute("src")) $("#cadre-edt").src = "../emploi-du-temps/";
+    if (tab.dataset.vue === "edt" && window.EmploiDuTemps) EmploiDuTemps.ouvrir();
     if (tab.dataset.vue === "semaine") rendre();
     return;
   }
@@ -1069,11 +1119,16 @@ $("#mstop").addEventListener("click", () => { clearInterval(tic); tic = null; $(
 
 /* ---------- quand l'emploi du temps change (dans l'onglet ou ailleurs), Hope suit tout de suite ---------- */
 window.addEventListener("storage", e => { if (D && e.key === "emploi-du-temps-v1") rendre(); });
+// une modif dans l'onglet Emploi du temps : « Ma semaine » et le placement des devoirs suivent tout de suite
+let tEdt = null;
+window.addEventListener("hope-edt", () => { clearTimeout(tEdt); tEdt = setTimeout(() => { if (D) rendre(); }, 50); });
 
 /* ---------- démarrage ---------- */
 const memo = store.get("hope-code", null);
 if (memo) ouvrir(memo, true).then(ok => { if (!ok) store.del("hope-code"); });
 })();
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="emploi.js"></script>
 </body>
 </html>
