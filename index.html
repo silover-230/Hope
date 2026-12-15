@@ -1049,7 +1049,7 @@ $("#detail").addEventListener("click", ev => {
     const cle = $("#feuille").dataset.cle;
     if (gg.dataset.g) REG.genres[cle] = gg.dataset.g; else delete REG.genres[cle];
     dernierDetail = null; fermerDetail();
-    return sauverReg(gg.dataset.g ? `C'est noté : ${NOMS_GENRES[gg.dataset.g]} ! Nouveau plan et notifs : "C'est noté : Hope devine tout seul 🤖");
+    return sauverReg(gg.dataset.g ? `C'est noté : ${NOMS_GENRES[gg.dataset.g]} ! Nouveau plan et notifs bientôt.` : "C'est noté : Hope devine tout seul 🤖");
   }
   const ch = ev.target.closest("[data-chip]");
   if (ch){ ch.parentElement.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === ch)); return resumeDecoupe(); }
