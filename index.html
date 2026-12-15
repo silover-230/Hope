@@ -416,10 +416,10 @@ $("#oublier").addEventListener("click", () => { store.del("hope-code"); location
 /* ---------- tes réglages : devoirs ajoutés par toi + devoirs « en plusieurs fois » ----------
    Gardés sur cet appareil, et envoyés chiffrés (avec ton code) à Hope sur GitHub via ntfy,
    pour que tes notifs suivent aussi (à la prochaine synchro, en général moins de 30 min). */
-const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}};
+const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}, genres:{}};
 // anciennes versions enregistrées sans « caches » (ou abîmées) : on complète, sinon tout le site plantait
 const nettoyerRegInit = r => (r && typeof r === "object")
-  ? {t: +r.t || 0, decoupes: r.decoupes || {}, perso: Array.isArray(r.perso) ? r.perso : [], caches: r.caches || {}}
+  ? {t: +r.t || 0, decoupes: r.decoupes || {}, perso: Array.isArray(r.perso) ? r.perso : [], caches: r.caches || {}, genres: r.genres || {}}
   : {...REG_VIDE};
 let REG = nettoyerRegInit(store.get("hope-reglages", REG_VIDE));
 const sujetReg = () => D && D.ntfy ? `https://ntfy.sh/${encodeURIComponent(D.ntfy)}-reglages` : null;
@@ -430,7 +430,10 @@ function nettoyerReg(r){
   for (const [k, v] of Object.entries(r.decoupes || {})) if (!v.date || v.date >= t) decoupes[k] = v;
   const caches = {};
   for (const [k, v] of Object.entries(r.caches || {})) if (!v || v >= t) caches[k] = v;
-  return {t: r.t || 0, decoupes, perso, caches};
+  const genres = {};
+  const clesEvals = new Set((D && D.evals || []).map(e => e.cle));
+  for (const [k, v] of Object.entries(r.genres || {})) if (!D || clesEvals.has(k)) genres[k] = v;
+  return {t: r.t || 0, decoupes, perso, caches, genres};
 }
 async function envoyerReg(){
   const url = sujetReg(); if (!url || !CODE) return false;
@@ -845,6 +848,30 @@ function itemDevoir(d){
   </div>`;
 }
 
+/* ---------- « Pas ça ? » : choisir soi-même le genre d'une éval ---------- */
+const NOMS_GENRES = {memo: "🧠 Par cœur", exos: "✏️ Exercices", texte: "📖 Cours à comprendre", ecriture: "🖋️ Texte à écrire",
+  langue: "🗣️ Langue", oral: "🎤 Oral", design: "🎨 Projet design"};
+const AIDE_GENRES = {memo: "2 petites séances espacées par soir, sur 4 jours", exos: "refaire des exercices, 25 min par soir",
+  texte: "cartes mentales, l'expliquer à voix haute, 25 min par soir", ecriture: "40 min tous les 3 jours, vacances comprises, relecture la veille",
+  langue: "vocabulaire et grammaire, 2 × 15 min par soir", oral: "répéter à voix haute, chronométré",
+  design: "30 min chaque jour jusqu'au rendu, finitions la veille"};
+function ouvrirGenre(cle){
+  const e = (D.evals || []).find(x => x.cle === cle); if (!e) return;
+  const actuel = REG.genres[cle] || "";
+  $("#feuille").innerHTML = `
+    <div class="meta"><span class="pastille" style="background:${couleur(e.matiere)}">${esc(e.matiere)}</span><span>${esc(quand(e.date))}</span></div>
+    <h3>🔄 C'est quel genre de travail ?</h3>
+    <div class="meta" style="font-weight:700">${esc((e.annonce || "").split("\n")[0].slice(0, 140))}</div>
+    <div class="choix" style="flex-direction:column;align-items:stretch">
+      <button class="chip ${actuel ? "" : "on"}" data-g="">🤖 Laisser Hope deviner</button>
+      ${Object.entries(NOMS_GENRES).map(([g, n]) => `<button class="chip ${actuel === g ? "on" : ""}" data-g="${g}" style="text-align:left">${n}
+        <span style="display:block;font-weight:700;font-size:13.5px;opacity:.8">${esc(AIDE_GENRES[g])}</span></button>`).join("")}
+    </div>
+    <div class="boutons"><button class="btn" data-fermer>Annuler</button></div>`;
+  $("#feuille").dataset.cle = cle;
+  $("#detail").classList.add("ouvert");
+}
+
 /* ---------- feuilles : « en plusieurs fois » et « ajouter un devoir » ---------- */
 const chips = (groupe, valeurs, actuel, suffixe) => `<div class="choix" data-groupe="${groupe}">${valeurs.map(v => {
   const [val, lab] = Array.isArray(v) ? v : [v, v + suffixe];
@@ -932,7 +959,10 @@ function rendreEvals(){
           <div class="meta" style="margin-top:4px"><span class="pastille">${e.repere === "prof" ? "notée par ton prof" : "repérée dans le texte"}</span></div></div>
       </div>
       ${e.annonce ? `<div class="annonce">${esc(e.annonce)}</div>` : ""}
-      ${e.analyse ? `<div class="compris">🧠 <b>Hope a compris :</b> ${esc(e.analyse.resume)}.</div>` : ""}
+      ${e.analyse ? `<div class="compris">🧠 <b>Hope a compris :</b> ${esc(e.analyse.resume)}.
+        ${REG.genres[e.cle] && REG.genres[e.cle] !== e.analyse.genre
+          ? `<div style="margin-top:6px">⏳ Tu as choisi « ${esc(NOMS_GENRES[REG.genres[e.cle]] || REG.genres[e.cle])} » : Hope refait le plan à la prochaine synchro (en général moins de 30 min).</div>` : ""}
+        <div><button class="btn petit" style="margin-top:8px" data-genre="${esc(e.cle)}">🔄 Pas ça ?</button></div></div>` : ""}
       <div class="barre"><i style="width:${plan.length ? faits / plan.length * 100 : 0}%"></i></div>
       <div class="meta" style="margin-top:6px">${faits}/${plan.length} blocs faits</div>
       <div class="boutons">
@@ -1014,6 +1044,13 @@ $("#detail").addEventListener("click", ev => {
     return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
   }
   if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
+  const gg = ev.target.closest("[data-g]");
+  if (gg){
+    const cle = $("#feuille").dataset.cle;
+    if (gg.dataset.g) REG.genres[cle] = gg.dataset.g; else delete REG.genres[cle];
+    dernierDetail = null; fermerDetail();
+    return sauverReg(gg.dataset.g ? `C'est noté : ${NOMS_GENRES[gg.dataset.g]} ! Nouveau plan et notifs : "C'est noté : Hope devine tout seul 🤖");
+  }
   const ch = ev.target.closest("[data-chip]");
   if (ch){ ch.parentElement.querySelectorAll(".chip").forEach(x => x.classList.toggle("on", x === ch)); return resumeDecoupe(); }
   const sd = ev.target.closest("[data-sauver-dec]");
@@ -1069,6 +1106,8 @@ $("#app").addEventListener("click", ev => {
     return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
   }
   if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
+  const gn = ev.target.closest("[data-genre]");
+  if (gn) return ouvrirGenre(gn.dataset.genre);
   const aj = ev.target.closest("[data-ajout]");
   if (aj) return ouvrirAjout(aj.dataset.ajout);
   const dc = ev.target.closest("[data-decouper]");

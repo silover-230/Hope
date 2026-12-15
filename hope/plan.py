@@ -44,6 +44,36 @@ def construire_plan(cle_eval: str, jour_eval: date, aujourd_hui: date, config: d
         debut = aujourd_hui + timedelta(days=1)
     lancement_txt = (f"Lancement : relis la consigne de {analyse['sujet']} et note les étapes à faire"
                      if analyse.get("chaque_jour") else f"Lancement : rassemble tout ce qu'il faut savoir sur {analyse['sujet']}")
+    from .analyse import PROFILS
+    if PROFILS.get(analyse["genre"], {}).get("lancement"):
+        lancement_txt = PROFILS[analyse["genre"]]["lancement"].format(s=analyse["sujet"])
+
+    if analyse.get("tous_les"):
+        # projet à avancer petit à petit (ex. un texte à écrire) : une séance tous les k jours, en remontant
+        # depuis la veille (relecture), donc régulier jusqu'au bout, vacances comprises
+        k = int(analyse["tous_les"])
+        veille = jour_eval - timedelta(days=1)
+        jours_travail = []
+        j = veille - timedelta(days=k)
+        while j >= debut:
+            jours_travail.append(j)
+            j -= timedelta(days=k)
+        jours_travail.reverse()
+        if not jours_travail and debut < veille:
+            jours_travail = [debut]
+        blocs = []
+        for n, jour in enumerate(jours_travail):
+            if n == 0:
+                blocs.append({"type": "lancement", "minutes": 20, "tache": lancement_txt, "date": jour.isoformat()})
+            else:
+                blocs.append({"type": "travail", "minutes": minutes, "tache": travail[(n - 1) % len(travail)],
+                              "date": jour.isoformat()})
+        jour_fin = veille if veille >= aujourd_hui else aujourd_hui
+        for t, m in finales:
+            blocs.append({"type": "final", "minutes": m, "tache": t, "date": jour_fin.isoformat()})
+        for n, b in enumerate(blocs):
+            b["id"] = _bid(cle_eval, b["date"], n)
+        return blocs
 
     blocs: list[dict] = []
     i_travail = 0

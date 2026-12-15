@@ -188,4 +188,19 @@ assert "Cours" in [c["nom"] for c in rentree]
 etat_v["vacances"] = [{"nom": "Noël", "debut": "2026-12-19", "fin": "2027-01-04"}]   # liste modifiée dans Hope
 assert edt.vacances_du_jour(etat_v, date(2026, 12, 17)) is None
 print("8. Vacances (Noël du 17/12 au 4/01, rentrée le 4) et liste modifiable : OK")
+# ---- 9. texte à écrire (roman pour le 12 janvier) : un peu tous les 3 jours, vacances comprises ; « Pas ça ? »
+an_r = analyser("Français", "Évaluation : écrire le début d'un roman (pitch + élément perturbateur)")
+assert an_r["genre"] == "ecriture" and an_r["sujet"] == "ton roman"
+assert analyser("Français", "Évaluation sur le roman réaliste")["genre"] == "texte"
+plan_r = construire_plan("roman", date(2027, 1, 12), date(2026, 12, 15), {}, analyse=an_r)
+jours_r = sorted({b["date"] for b in plan_r})
+assert jours_r[0] == "2026-12-15" and jours_r[-1] == "2027-01-11" and "2026-12-16" not in jours_r
+assert any("2027-01-04" <= j <= "2027-01-08" for j in jours_r)          # un peu la 1re semaine de la rentrée
+assert all(b["date"] < "2027-01-12" for b in plan_r)
+donnees_g = {"evals": [{"cle": "fr2", "matiere": "Français", "date": "2027-01-12", "annonce": "Évaluation",
+                        "analyse": analyser("Français", "Évaluation"), "plan": []}],
+             "devoirs": [], "edt_jours": fen_j, "reglages": {"t": 9, "genres": {"fr2": "ecriture"}}}
+sync.replanifier(donnees_g, cfg, datetime(2026, 12, 15, 17, 30))
+assert donnees_g["evals"][0]["analyse"]["genre"] == "ecriture" and donnees_g["evals"][0]["plan"]
+print("9. Texte à écrire :", len(plan_r), "séances,", jours_r[0], "→", jours_r[-1], "| genre choisi sur le site appliqué : OK")
 print("Tout est vert ✅ (emploi du temps)")

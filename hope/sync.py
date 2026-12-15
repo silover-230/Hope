@@ -176,9 +176,12 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
     """Recalcule les créneaux des devoirs (à chaque synchro) et les heures de tous les blocs."""
     today = now.date()
     evals = [e for e in donnees.get("evals", []) if e["date"] >= today.isoformat()]
-    for e in evals:  # règles de compréhension changées : on refait le plan avec les nouvelles
-        if (e.get("analyse") or {}).get("v") != ANALYSE_V:
-            e["analyse"] = analyser(e["matiere"], e.get("annonce", ""))
+    genres = (donnees.get("reglages") or {}).get("genres") or {}   # « Pas ça ? » choisi sur le site
+    for e in evals:  # règles changées, ou genre choisi par toi : on refait le plan
+        an = e.get("analyse") or {}
+        force = genres.get(e["cle"])
+        if an.get("v") != ANALYSE_V or (force and an.get("genre") != force) or (not force and an.get("force")):
+            e["analyse"] = analyser(e["matiere"], e.get("annonce", ""), force=force)
             e["plan"] = construire_plan(e["cle"], date.fromisoformat(e["date"]), today, config,
                                         trop_tard_ce_soir=now.time() >= time(21, 0), analyse=e["analyse"])
     caches = (donnees.get("reglages") or {}).get("caches") or {}
@@ -347,6 +350,7 @@ def lire_reglages(donnees: dict, sujet: str, code: str) -> None:
             if isinstance(reg, dict) and int(reg.get("t", 0)) > meilleur:
                 meilleur = int(reg["t"])
                 donnees["reglages"] = {"t": meilleur, "decoupes": reg.get("decoupes") or {}, "perso": reg.get("perso") or [],
+                                       "genres": reg.get("genres") or {},
                                        "caches": reg.get("caches") or {}}
         except Exception:
             continue  # message illisible (pas chiffré avec ton code) : ignoré

@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 import unicodedata
 
-ANALYSE_V = 3  # change quand les règles changent : les plans existants sont refaits
+ANALYSE_V = 4  # change quand les règles changent : les plans existants sont refaits
 
 PROFILS = {
     "memo": {"nom": "À apprendre par cœur", "jours": 4, "minutes": 10, "par_soir": 2, "ecart": 45,
@@ -53,6 +53,14 @@ PROFILS = {
                         "Répète {s} devant quelqu'un (ou enregistre-toi)"],
              "finales": [("Dernière répétition de {s}, chronométrée", 15),
                          ("Prépare tes notes et ton sac", 5)]},
+    "ecriture": {"nom": "Texte à écrire", "jours": 365, "minutes": 40, "par_soir": 1, "ecart": 0, "tous_les": 3,
+                 "lancement": "Relis ce que tu as déjà écrit de {s} et note en 3 lignes ce qui va se passer ensuite",
+                 "taches": ["Relis ta dernière page, puis écris la suite de {s} (au moins un paragraphe)",
+                            "Écris la scène suivante de {s} : qu'est-ce qui se passe maintenant ?",
+                            "Continue {s} : fixe-toi un petit objectif (ex. 10 lignes) et tiens-le",
+                            "Relis {s} en entier, note ce qui manque, puis écris"],
+                 "finales": [("Relis {s} à voix haute, corrige l'orthographe et mets au propre", 45),
+                             ("Vérifie la consigne (longueur, nom, titre) et prépare ta copie", 5)]},
     "design": {"nom": "Projet design", "jours": 365, "minutes": 30, "par_soir": 1, "ecart": 0, "chaque_jour": True,
                "taches": ["Avance sur {s} : choisis UNE étape (recherches, croquis, couleur…) et fais-la",
                           "Continue {s} : termine la partie commencée hier",
@@ -85,6 +93,8 @@ DESIGN = r"design|cr[ée]a\b|cr[ée]ation|arts? appliqu|atelier"
 TRAVAIL_DESIGN = (r"planche|[ée]val|projet|maquette|carnet|recherches?|rendu|croquis|affiche|dossier|book|esquisse"
                   r"|production|r[ée]alisation|logo|typo|mise en page|illustration")
 GROS = r"projet|dossier|expos[ée]|planche|r[ée]daction|dissertation|maquette|\bbook\b"
+ECRITURE = (r"[ée]cri(?:re|ture|vez|s|t|ts|te)\b|r[ée]dig|r[ée]daction|texte d'invention|\bincipit|[ée]l[ée]ment perturbateur"
+            r"|suite (?:de|du) (?:ton|votre|ce|du|ta) (?:r[ée]cit|roman|texte|histoire)|atelier d'[ée]criture|[ée]crit d'invention")
 LANGUES = r"anglais|portugais|espagnol|allemand|italien|lv1|lv2"
 SCIENCES = r"math|physique|chimie"
 LETTRES = r"fran[cç]ais|histoire|g[eé]o|culture|philo|h2|emc|ses"
@@ -105,16 +115,25 @@ def sujet_de(annonce: str, matiere: str) -> str:
     return ligne[:70] + ("…" if len(ligne) > 70 else "")
 
 
-def analyser(matiere: str, annonce: str) -> dict:
+NOMS_GENRES = {"memo": "Par cœur", "exos": "Exercices", "texte": "Cours à comprendre", "ecriture": "Texte à écrire",
+               "langue": "Langue", "oral": "Oral", "design": "Projet design", "general": "Révision"}
+
+
+def analyser(matiere: str, annonce: str, force: str | None = None) -> dict:
+    """force : le genre choisi par toi sur le site (« Pas ça ? »), qui passe avant la devinette de Hope."""
     texte, mat = _plat(annonce), _plat(matiere)
     genre = None
-    if re.search(MOTS["oral"], texte):
+    if force in PROFILS:
+        genre = force
+    elif re.search(MOTS["oral"], texte):
         genre = "oral"
     elif re.search(DESIGN, mat):
         genre = "design"
     elif re.search(MOTS["memo"], texte) and not (re.search(SCIENCES, mat) and re.search(MOTS["exos"], texte)
                                                    and not re.search(r"par c(oe|œ)ur|formules?", texte)):
         genre = "memo"
+    elif re.search(ECRITURE, texte):
+        genre = "ecriture"
     elif re.search(MOTS["exos"], texte):
         genre = "exos"
     elif re.search(MOTS["texte"], texte):
@@ -133,14 +152,24 @@ def analyser(matiere: str, annonce: str) -> dict:
                           r"|bac blanc|semestre|trimestre", texte))
     jours = p["jours"] + (2 if gros else 0)
     par_soir = p["par_soir"]
-    if p.get("chaque_jour"):
+    if genre == "ecriture":   # « écris la suite de ton roman », pas « … de Écrire le début d'un roman »
+        sujet = ("ton roman" if "roman" in texte else "ta nouvelle" if "nouvelle" in texte
+                 else "ton récit" if re.search(r"r[ée]cit|histoire", texte) else "ton texte")
+    choisi = {"force": True} if force in PROFILS else {}
+    if p.get("tous_les"):
+        k = p["tous_les"]
         return {"genre": genre, "nom": p["nom"], "sujet": sujet, "jours": jours, "minutes": p["minutes"], "par_soir": 1,
+                "ecart": 0, "tous_les": k, "v": ANALYSE_V, **choisi,
+                "resume": f"{p['nom']} : environ {p['minutes']} min tous les {k} jours jusqu'à la date limite "
+                          f"(vacances comprises, pas tous les jours), puis la relecture la veille"}
+    if p.get("chaque_jour"):
+        return {**choisi, "genre": genre, "nom": p["nom"], "sujet": sujet, "jours": jours, "minutes": p["minutes"], "par_soir": 1,
                 "ecart": 0, "chaque_jour": True, "v": ANALYSE_V,
                 "resume": f"{p['nom']} : 1 séance de {p['minutes']} min chaque jour jusqu'à la date limite, puis les finitions la veille"}
     resume = (f"{p['nom']} : {par_soir} séance{'s' if par_soir > 1 else ''} de {p['minutes']} min par soir"
               f"{' (espacées, pour mieux retenir)' if p['ecart'] else ''}, sur {jours} jours, puis un dernier tour la veille")
     return {"genre": genre, "nom": p["nom"], "sujet": sujet, "jours": jours, "minutes": p["minutes"],
-            "par_soir": par_soir, "ecart": p["ecart"], "resume": resume, "v": ANALYSE_V}
+            "par_soir": par_soir, "ecart": p["ecart"], "resume": resume, "v": ANALYSE_V, **choisi}
 
 
 def taches(analyse: dict) -> tuple[list[str], list[tuple[str, int]]]:
