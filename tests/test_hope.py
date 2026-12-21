@@ -86,7 +86,8 @@ assert fr[0]["type"] == "lancement" and fr[0]["date"] == AUJ.isoformat(), fr[0] 
 assert fr[1]["date"] == "2026-12-15", fr[1]          # puis vrai plan à J-7
 assert len(envoyees) == 1 and "Hope est prêt" in envoyees[0][0], envoyees
 # devoirs : un créneau AVANT le jour de rendu, jamais le jour même, et pas plus de 100 min par soir
-bd = {b["id"]: b for b in d["blocs_devoirs"]}
+bd = {b["id"]: b for b in d["blocs_devoirs"] if not b.get("routine")}   # sans les tâches de la semaine (fiches du dimanche)
+assert any(b.get("routine") and b["date"] == "2026-12-13" for b in d["blocs_devoirs"])   # fiches : dimanche 13
 assert set(bd) == {"dv-11", "dv-16"}, set(bd)          # anglais déjà fait, éval de physique/maths/français à part
 for b in bd.values():
     assert b["date"] < b["pour"], b

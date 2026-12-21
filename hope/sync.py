@@ -23,7 +23,7 @@ from .ed_client import EcoleDirecte, EDError, MauvaisIdentifiants, QuestionDeSec
 from .analyse import ANALYSE_V, analyser
 from .edt import EDTIndisponible, creneaux_du_jour, fenetres_devoirs, lire_depuis_supabase, type_de_semaine
 from .plan import (appliquer_reglages, construire_plan, heure_de_debut, placer_dans_creneaux, placer_les_blocs,
-                   planifier_devoirs)
+                   planifier_devoirs, taches_de_la_semaine)
 
 PARIS = ZoneInfo("Europe/Paris")
 RACINE = Path(__file__).resolve().parent.parent
@@ -194,6 +194,8 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
             b["matiere"], b["pour"] = e["matiere"], e["date"]
     tous_devoirs = appliquer_reglages(donnees.get("devoirs", []), donnees.get("reglages"), today)
     blocs = planifier_devoirs(tous_devoirs, evals, today, config, trop_tard_ce_soir=now.time() >= time(21, 0))
+    blocs += taches_de_la_semaine(config, today)            # ex. organiser tes fiches chaque dimanche
+    donnees["taches_de_la_semaine"] = config.get("taches_de_la_semaine") or []   # le site refait le même calcul
     blocs = [b for b in blocs if b["id"] not in caches]  # séances supprimées sur le site
     estimes = {str(d["id"]): d.get("minutes_estimees") for d in tous_devoirs}
     for d in donnees.get("devoirs", []):  # le site s'en sert pour refaire le même calcul

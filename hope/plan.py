@@ -344,3 +344,28 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
     devoirs_blocs[:] = [b for b in devoirs_blocs if not b.get("saute")]
     for ev in evals:
         ev["plan"] = [b for b in ev.get("plan", []) if not b.get("saute")]
+
+
+JOURS_SEMAINE = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+
+
+def taches_de_la_semaine(config: dict, aujourd_hui: date, jours: int = 28) -> list[dict]:
+    """Tâches qui reviennent chaque semaine (config « taches_de_la_semaine »), ex. organiser tes fiches le dimanche.
+
+    Chaque séance reste sur SON jour (sautée si la journée est prise dans ton emploi du temps).
+    """
+    blocs = []
+    for t in config.get("taches_de_la_semaine") or []:
+        try:
+            jour_sem = JOURS_SEMAINE.index(str(t["jour"]).lower())
+        except (KeyError, ValueError):
+            continue
+        for k in range(jours):
+            j = aujourd_hui + timedelta(days=k)
+            if j.weekday() != jour_sem:
+                continue
+            blocs.append({"id": f"rt-{t.get('id', 'tache')}-{j.isoformat()}", "type": "devoir", "date": j.isoformat(),
+                          "minutes": int(t.get("minutes", 30)), "matiere": t.get("matiere", "Organisation"),
+                          "pour": (j + timedelta(days=1)).isoformat(), "tache": t.get("tache", "Tâche de la semaine"),
+                          "chaque_jour": True, "routine": True})
+    return blocs

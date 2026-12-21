@@ -19,6 +19,18 @@
   "fin_des_rappels": "21:30",
   "minutes_entre_relances": 30,
   "relances_max": 6,
-  "synchro_entre": [6, 22],
-  "synchro_toutes_les_minutes": 55
+  "synchro_entre": [
+    6,
+    22
+  ],
+  "synchro_toutes_les_minutes": 55,
+  "taches_de_la_semaine": [
+    {
+      "id": "fiches",
+      "jour": "dimanche",
+      "minutes": 30,
+      "matiere": "Organisation",
+      "tache": "Organiser mes fiches (celles de ma chemise) : trier par matière, ranger, noter ce qui manque"
+    }
+  ]
 }

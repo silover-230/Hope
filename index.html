@@ -669,12 +669,28 @@ function placerLocalement(blocs){
 
 /* ---------- rendu ---------- */
 const evalsVisibles = () => (D.evals || []).filter(e => !(("ev-" + e.cle) in REG.caches));
+/* tâches qui reviennent chaque semaine (ex. organiser tes fiches le dimanche) : même règle que plan.py */
+function tachesDeLaSemaine(){
+  const JOURS = ["dimanche", "lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi"], out = [];
+  for (const t of D.taches_de_la_semaine || []) {
+    const js = JOURS.indexOf(String(t.jour || "").toLowerCase()); if (js < 0) continue;
+    for (let k = 0; k < 28; k++) {
+      const d = auj(); d.setDate(d.getDate() + k); if (d.getDay() !== js) continue;
+      const j = iso(d), lendemain = new Date(d); lendemain.setDate(lendemain.getDate() + 1);
+      const id = `rt-${t.id || "tache"}-${j}`, serveur = (D.blocs_devoirs || []).find(b => b.id === id);
+      out.push({id, type: "devoir", date: j, minutes: +t.minutes || 30, matiere: t.matiere || "Organisation",
+        pour: iso(lendemain), tache: t.tache || "Tâche de la semaine", chaque_jour: true, routine: true, heure: serveur ? serveur.heure : ""});
+    }
+  }
+  return out;
+}
 function tousLesBlocs(){
   const out = [];
   for (const e of evalsVisibles()) for (const b of e.plan || [])
     if (b.date < e.date && !(b.id in REG.caches))   // jamais de révision le jour J
       out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
   for (const b of planifierDevoirs()) if (!(b.id in REG.caches)) out.push(b);
+  for (const b of tachesDeLaSemaine()) if (!(b.id in REG.caches)) out.push(b);
   placerLocalement(out);
   return out.filter(b => !b.saute).sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
 }
@@ -794,7 +810,8 @@ function ouvrirDetail(id){
     <div class="meta"><span class="pastille" style="background:${couleur(b.matiere)}">${esc(b.matiere)}</span>
       <span>${esc(dateLongue(b.date))} · ${esc(b.heure || "")} · ${b.minutes} min</span></div>
     <h3>${esc(b.tache)}</h3>
-    <div class="meta">${b.type === "devoir" ? `✏️ Devoir à rendre ${esc(quand(b.pour))}` : `📚 Révision pour l'éval ${esc(quand(b.pour))}`}</div>
+    <div class="meta">${b.routine ? `🔁 Revient chaque ${esc(deIso(b.date).toLocaleDateString("fr-FR", {weekday: "long"}))}`
+      : b.type === "devoir" ? `✏️ Devoir à rendre ${esc(quand(b.pour))}` : `📚 Révision pour l'éval ${esc(quand(b.pour))}`}</div>
     ${dv && dv.texte ? `<div class="annonce" style="background:#fff;border:2px solid var(--encre);border-radius:18px;padding:10px 13px;margin-top:12px;font-weight:700;white-space:pre-line">${esc(dv.texte)}</div>` : ""}
     ${dv && (dv.docs||[]).length ? `<div class="meta" style="margin-top:8px">📎 ${dv.docs.map(esc).join(", ")}</div>` : ""}
     ${ev && ev.annonce ? `<div style="background:#fff;border:2px solid var(--encre);border-radius:18px;padding:10px 13px;margin-top:12px;font-weight:700;white-space:pre-line">${esc(ev.annonce)}</div>` : ""}
