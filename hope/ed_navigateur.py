@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import time
 from typing import Callable
 
 from .ed_client import (Compte, EDError, MauvaisIdentifiants, QuestionDeSecuriteDemandee,
@@ -113,9 +114,17 @@ class EcoleDirecteNavigateur:
         champ_id = p.get_by_placeholder("Identifiant")
         champ_id.wait_for(timeout=DELAI)
         champ_id.fill(self.identifiant)
-        p.get_by_placeholder("Mot de passe").fill(motdepasse)
-        with p.expect_response(est_login, timeout=DELAI) as info:
-            p.get_by_role("button", name=re.compile(r"^\s*Connexion\s*$")).click()
+        champ_mdp = p.get_by_placeholder("Mot de passe")
+        champ_mdp.fill(motdepasse)
+        try:
+            with p.expect_response(est_login, timeout=DELAI) as info:
+                self._cliquer_connexion(champ_mdp)
+        except Exception as e:
+            if isinstance(e, EDError):
+                raise
+            self._capture()
+            raise EDError("La page de connexion d'École Directe a changé, Hope n'arrive plus à se connecter. "
+                          + self._diagnostic()) from None
         rep = self._json(info.value)
         code = self._code(info.value, rep)
         _log(f"/login.awp (navigateur) -> code {code}, message « {rep.get('message', '')} », v={self.version}")
@@ -144,6 +153,52 @@ class EcoleDirecteNavigateur:
         self.compte = Compte(id=int(c["id"]), prenom=c.get("prenom", ""),
                              type_compte=c.get("typeCompte", "E"), access_token=c.get("accessToken", ""))
         return self.compte
+
+    def _cliquer_connexion(self, champ_mdp) -> None:
+        """Le bouton « Connexion »… ou ce qui le remplace si École Directe change sa page.
+
+        On essaie : un bouton au nom proche (Connexion, Se connecter, Valider…), puis le bouton d'envoi
+        du formulaire, et en dernier la touche Entrée dans la case du mot de passe.
+        """
+        p = self.page
+        candidats = [
+            p.get_by_role("button", name=re.compile(r"^\s*Connexion\s*$", re.I)),
+            p.get_by_role("button", name=re.compile(r"connexion|se\s+connecter|connecter|valider|continuer|suivant", re.I)),
+            p.locator("form button[type=submit], form input[type=submit]"),
+        ]
+        fin = time.monotonic() + min(DELAI, 20000) / 1000
+        while time.monotonic() < fin:
+            for c in candidats:
+                try:
+                    for i in range(c.count()):
+                        el = c.nth(i)
+                        if el.is_visible() and el.is_enabled():
+                            el.click(timeout=5000)
+                            return
+                except Exception:
+                    continue
+            p.wait_for_timeout(500)
+        _log("bouton de connexion introuvable : on essaie la touche Entrée")
+        champ_mdp.press("Enter")
+
+    def _diagnostic(self) -> str:
+        """Ce que Hope voit sur la page (adresse et noms des boutons, jamais ce qui est tapé dans les cases)."""
+        p = self.page
+        try:
+            boutons = p.locator("button, input[type=submit], [role=button], a.btn")
+            noms = []
+            for i in range(min(boutons.count(), 15)):
+                el = boutons.nth(i)
+                try:
+                    if el.is_visible():
+                        t = (el.inner_text(timeout=1000) or el.get_attribute("value") or el.get_attribute("aria-label") or "").strip()
+                        if t:
+                            noms.append(t.replace("\n", " ")[:40])
+                except Exception:
+                    continue
+            return f"Page : {p.url.split('?')[0]} · titre « {p.title()} » · boutons vus : {noms or 'aucun'}"
+        except Exception as e:
+            return f"(diagnostic impossible : {e})"
 
     def _question(self, choisir: ChoixQuestion, est_login) -> tuple[dict, int]:
         p = self.page
