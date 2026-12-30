@@ -363,9 +363,7 @@
     $("#e-feuille .feuille").onclick = $("#e-feuille .feuille").oninput = null;
     $("#e-feuille .feuille").innerHTML = `
       <h3 id="e-mtitre">${edit ? "✏️ Modifier le créneau" : "➕ Nouveau créneau"}</h3>
-      ${modal.habituel ? `<p class="sous e-aide-garder">✏️ Case décochée = seulement cette semaine : lundi prochain, ça redevient comme d'habitude. Le créneau, lui, revient chaque semaine.</p>` : ""}
       <label class="champ">Nom<input id="e-nom" type="text" maxlength="60" placeholder="Ex. Déjeuner avec amis" value="${esc(it ? it.l : "")}"></label>
-      ${modal.habituel ? `<label class="e-chk"><input type="checkbox" id="e-garder-nom"> 🔁 Garder ce nom (et la couleur, la note) toutes les semaines</label>` : ""}
       <div class="champ">Couleur</div>
       <div class="choix" id="e-couleurs">${PALETTE.map(c => `<button type="button" class="chip e-coul ${modal.kind === c[0] ? "on" : ""}" data-kind="${c[0]}" style="--e:${c[2]}">${c[1]}</button>`).join("")}</div>
       <div class="e-heures">
@@ -373,13 +371,16 @@
         <label class="champ">Fin<input id="e-fin" type="time" step="60" value="${it ? hm(it.s + it.d) : "14:00"}"></label>
         <label class="champ">Durée (min)<input id="e-duree" type="number" min="0" max="720" step="1" value="${it ? it.d : 60}"></label>
       </div>
-      ${modal.habituel ? `<label class="e-chk"><input type="checkbox" id="e-garder-h"> 🔁 Garder ces horaires toutes les semaines</label>` : ""}
       <label class="champ">Note<textarea id="e-note" maxlength="200" placeholder="Ex. Ils ont proposé le restau à 12h30">${esc(it ? it.det || "" : "")}</textarea></label>
-      <div id="e-jours-zone" ${modal.habituel ? "hidden" : ""}>
+      <div id="e-jours-zone" ${modal.habituel && modal.dejaModifie ? "hidden" : ""}>
         <div class="champ">Jour(s)</div>
         <div class="choix" id="e-jours"></div>
       </div>
-      ${modal.habituel ? "" : `<label class="e-chk"><input type="checkbox" id="e-def" ${it && !it.ins ? "checked" : ""}> Par défaut (ne disparaît pas le lundi suivant)</label>`}
+      <label class="e-chk"><input type="checkbox" id="e-def" ${it && !it.ins ? "checked" : ""}> 📌 Par défaut (ne disparaît pas le lundi suivant)</label>
+      ${modal.habituel ? `<label class="e-chk" id="e-garder-h-ligne"><input type="checkbox" id="e-garder-h" ${modal.dejaModifie ? "" : "checked"}> 🕐 Horaires par défaut (les heures restent les semaines suivantes)</label>
+      <p class="sous e-aide-h" id="e-aide-h" style="margin:2px 2px 0 36px;font-size:14px">${modal.dejaModifie
+        ? "Décoché : ces heures valent juste cette semaine. Lundi, le créneau reprend son heure habituelle."
+        : "Décoche si la nouvelle heure vaut juste cette semaine : lundi, le créneau reprendra son heure habituelle."}</p>` : ""}
       <p id="e-err" class="e-err" hidden></p>
       <div class="boutons">
         <button class="btn jaune" data-f="save">Enregistrer ✨</button>
@@ -416,6 +417,12 @@
   }
   function saisieFeuille(e) {   // début, fin et durée restent liés
     if (e.target.id === "e-garder-h") { const z = $("#e-jours-zone"); if (z) z.hidden = !e.target.checked; return; }
+    if (e.target.id === "e-def" && $("#e-garder-h-ligne")) {
+      $("#e-garder-h-ligne").hidden = $("#e-aide-h").hidden = !e.target.checked;
+      if (!e.target.checked) $("#e-jours-zone").hidden = false;
+      else $("#e-jours-zone").hidden = !$("#e-garder-h").checked;
+      return;
+    }
     const deb = $("#e-debut"), fin = $("#e-fin"), dur = $("#e-duree");
     if (e.target === deb || e.target === dur) { if (deb.value) fin.value = hm(hmToMin(deb.value) + dureeSaisie()); }
     if (e.target === fin && fin.value && deb.value) { const d = hmToMin(fin.value) - hmToMin(deb.value); if (d >= 0) dur.value = d; }
@@ -457,25 +464,15 @@
     if (modal.mode === "add" && !selDays.length) { err.textContent = "Choisis au moins un jour 🙂"; err.hidden = false; return; }
     const name = $("#e-nom").value.trim() || "Créneau", s = hmToMin(deb), d = dureeSaisie();
     const note = $("#e-note").value.trim(), def = $("#e-def") ? $("#e-def").checked : true;
-    if (modal.mode === "edit" && modal.habituel) {
-      const garderNom = $("#e-garder-nom").checked, garderH = $("#e-garder-h").checked;
-      let list = listeDe(modal.day), base = list.find(x => x.id === modal.id);
+    if (modal.mode === "edit" && modal.habituel && def && !$("#e-garder-h").checked) {
+      // créneau par défaut, mais horaires seulement cette semaine : le nom/couleur/note changent pour de bon,
+      // l'heure est rangée à part et lundi le créneau reprend son heure habituelle
+      const base = listeDe(modal.day).find(x => x.id === modal.id);
       if (!base) { fermer(); return; }
-      if (state.modifs) delete state.modifs[cleModif(modal.day, modal.id)];
-      if (garderNom) Object.assign(base, {k: modal.kind, l: name, det: note});        // pour toutes les semaines
-      let jour = modal.day;
-      if (garderH) {                                                                   // pour toutes les semaines
-        const finAvant = base.s + base.d;
-        list.splice(list.indexOf(base), 1);
-        jour = selDays.length ? selDays[0] : modal.day;
-        const cible = listeDe(jour);
-        base.s = s; base.d = d;
-        decaler(cible, finAvant, (s + d) - finAvant, null); cible.push(base);
-      }
-      const m = {};                                                                    // le reste : seulement cette semaine
-      if (!garderH && (s !== base.s || d !== base.d)) { m.s = s; m.d = d; }
-      if (!garderNom && (modal.kind !== base.k || name !== base.l || note !== (base.det || ""))) { m.k = modal.kind; m.l = name; m.det = note; }
-      if (Object.keys(m).length) { state.modifs = state.modifs || {}; state.modifs[cleModif(jour, modal.id)] = m; }
+      Object.assign(base, {k: modal.kind, l: name, det: note});
+      state.modifs = state.modifs || {};
+      if (s !== base.s || d !== base.d) state.modifs[cleModif(modal.day, modal.id)] = {s, d};
+      else delete state.modifs[cleModif(modal.day, modal.id)];
       save(); fermer(); return rendre();
     }
     if (modal.mode === "edit" && state.modifs) delete state.modifs[cleModif(modal.day, modal.id)];
