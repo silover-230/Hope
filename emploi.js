@@ -10,6 +10,18 @@
   const ATTENTE = "hope-edt-attente";          // modif pas encore envoyée en ligne
   const ATTENTE_T = "hope-edt-attente-t";      // … et quand elle a été faite (pour savoir qui est le plus récent)
   const SAUVEGARDE = "hope-edt-sauvegarde";    // la version mise de côté quand deux versions se croisent (jamais perdue)
+  const HISTORIQUE = "hope-edt-historique";    // les 10 dernières versions de cet appareil (filet de sécurité)
+  function garderVersion(txt, pourquoi) {
+    if (!txt) return;
+    try {
+      const h = JSON.parse(localStorage.getItem(HISTORIQUE) || "[]");
+      if (h[0] && h[0].valeur === txt) return;
+      h.unshift({t: Date.now(), pourquoi, valeur: txt});
+      localStorage.setItem(HISTORIQUE, JSON.stringify(h.slice(0, 10)));
+    } catch (e) {
+      try { const h = JSON.parse(localStorage.getItem(HISTORIQUE) || "[]"); localStorage.setItem(HISTORIQUE, JSON.stringify(h.slice(0, 3))); } catch (e2) {}
+    }
+  }
   const SUPABASE_URL = "https://jwrgbjflioysmttcgudf.supabase.co";
   const SUPABASE_CLE = "sb_publishable_v52joOn5zmgYV3bBkunY1g_7rYqDDa-";
 
@@ -104,6 +116,7 @@
     const wk = weekKey();
     if (state.done) Object.keys(state.done).forEach(k => { if (k.indexOf(wk + "|") !== 0) delete state.done[k]; });
     const txt = JSON.stringify(state);
+    if (!localSeulement) garderVersion(localStorage.getItem(KEY), "avant une modif");
     try {
       localStorage.setItem(KEY, txt);
       if (!localSeulement) { localStorage.setItem(ATTENTE, txt); localStorage.setItem(ATTENTE_T, String(Date.now())); }
@@ -149,6 +162,7 @@
       if (data && data.valeur && data.valeur !== localStorage.getItem(KEY)) {
         const st = JSON.parse(data.valeur);
         if (st && st.weeks && st.weeks.paire) {
+          garderVersion(localStorage.getItem(KEY), "remplacée par celle du compte");
           state = st; localStorage.setItem(KEY, data.valeur);
           window.dispatchEvent(new Event("hope-edt")); rendre();
         }
@@ -317,6 +331,7 @@
           <div class="e-menu" id="e-menu" ${menuOuvert ? "" : "hidden"}>
             <button class="btn petit" data-e="tout-semaine">${allDone(tout) ? "↺ Tout décocher (semaine)" : "✅ Tout cocher (semaine)"}</button>
             <button class="btn petit" data-e="vacances">🏖️ Mes vacances</button>
+            <button class="btn petit" data-e="historique">🕘 Versions précédentes</button>
             <button class="btn petit" data-e="reset">🔄 Remettre l'emploi du temps de départ</button>
             ${session ? `<button class="btn petit" data-e="deco">👋 Se déconnecter du compte</button>`
                       : `<button class="btn petit jaune" data-e="connexion">☁️ Se connecter au compte</button>`}
@@ -595,10 +610,34 @@
       } else {
         mettreDeCote("appareil", ici, tIci);
         localStorage.removeItem(ATTENTE); localStorage.removeItem(ATTENTE_T);
+        garderVersion(localStorage.getItem(KEY), "remplacée par celle du compte");
         state = JSON.parse(ligne); localStorage.setItem(KEY, ligne);
         window.dispatchEvent(new Event("hope-edt"));
       }
       fermer(); statut("☁️ Synchronisé", "ok"); rendre();
+    };
+  }
+  function ouvrirHistorique() {
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem(HISTORIQUE) || "[]"); } catch (e) {}
+    modal = {mode: "historique"};
+    feuille().classList.add("ouvert");
+    const f = $("#e-feuille .feuille");
+    f.innerHTML = `
+      <h3>🕘 Versions précédentes</h3>
+      <p class="sous" style="margin:0">Les dernières versions de ton emploi du temps gardées sur cet appareil. Si tu en reprends une,
+        celle d'aujourd'hui est gardée ici aussi : tu peux toujours revenir.</p>
+      ${h.length ? h.map((v, i) => `<button class="e-version" data-hist="${i}">
+          <b>${esc(quandTxt(v.t))}</b><span>${esc(v.pourquoi || "")}</span>
+          <span class="e-version-jour">Aujourd'hui dans cette version : ${esc(apercu(v.valeur).slice(0, 6).join(" · ") || "rien")}</span></button>`).join("")
+        : `<div class="vide" style="margin-top:14px">Pas encore de version gardée sur cet appareil.</div>`}
+      <div class="boutons"><button class="btn" data-f="cancel">Fermer</button></div>`;
+    f.onclick = e => {
+      const b = e.target.closest("[data-hist]"); if (!b) return;
+      if (b.dataset.sur !== "1") { b.dataset.sur = "1"; b.querySelector("b").textContent += " · touche encore pour la reprendre"; return; }
+      const v = h[+b.dataset.hist]; f.onclick = null;
+      state = JSON.parse(v.valeur); save();      // save() garde d'abord la version actuelle dans l'historique
+      fermer(); rendre();
     };
   }
   function bandeauSauvegarde() {
@@ -651,6 +690,7 @@
       if (quoi === "deco") { client.auth.signOut().then(() => { session = null; statut("Déconnectée : tes changements restent sur cet appareil", "ko"); rendre(); }); return; }
       if (quoi === "connexion") return ouvrirConnexion();
       if (quoi === "vacances") return ouvrirVacances();
+      if (quoi === "historique") return ouvrirHistorique();
       if (quoi === "garder") { localStorage.removeItem(SAUVEGARDE); return rendre(); }
       if (quoi === "reprendre") {   // on échange : la version mise de côté revient, l'actuelle est mise de côté à son tour
         let sv = null; try { sv = JSON.parse(localStorage.getItem(SAUVEGARDE)); } catch (e2) {}
