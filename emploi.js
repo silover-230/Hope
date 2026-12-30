@@ -9,6 +9,7 @@
   const KEY = "emploi-du-temps-v1";
   const ATTENTE = "hope-edt-attente";          // modif pas encore envoyée en ligne
   const ATTENTE_T = "hope-edt-attente-t";      // … et quand elle a été faite (pour savoir qui est le plus récent)
+  const SAUVEGARDE = "hope-edt-sauvegarde";    // la version mise de côté quand deux versions se croisent (jamais perdue)
   const SUPABASE_URL = "https://jwrgbjflioysmttcgudf.supabase.co";
   const SUPABASE_CLE = "sb_publishable_v52joOn5zmgYV3bBkunY1g_7rYqDDa-";
 
@@ -126,16 +127,23 @@
       statut("☁️ Synchronisé", "ok");
     } catch (e) { console.warn(e); statut("📴 Hors ligne : sera envoyé plus tard", "ko"); }
   }
-  async function tirer() {
+  function mettreDeCote(quoi, valeur, t) {
+    try { localStorage.setItem(SAUVEGARDE, JSON.stringify({quoi, valeur, t: t || 0, quand: Date.now()})); } catch (e) {}
+  }
+  // premiere = juste après « Se connecter » : si cet appareil et ton compte ont deux versions différentes, on te demande
+  async function tirer(premiere) {
     if (!client || !session) return;
     try {
       const {data, error} = await client.from("donnees").select("valeur, maj").eq("cle", KEY).maybeSingle();
       if (error) throw error;
-      if (localStorage.getItem(ATTENTE)) {
-        // une modif d'ici attend d'être envoyée : elle passe en premier… sauf si tu as changé quelque chose
-        // ailleurs APRÈS (téléphone, Mac, carnet) : alors c'est la version en ligne, plus récente, qui gagne
+      const att = localStorage.getItem(ATTENTE);
+      if (att) {
         const tIci = Number(localStorage.getItem(ATTENTE_T)) || 0, tLigne = data && data.maj ? Date.parse(data.maj) : 0;
-        if (!(data && data.valeur && tLigne > tIci)) { await envoyer(); return; }
+        if (!(data && data.valeur) || data.valeur === att) { await envoyer(); return; }
+        if (premiere) { choisirVersion(att, tIci, data.valeur, tLigne); return; }
+        // une modif d'ici attend d'être envoyée : la plus récente des deux gagne, l'autre est mise de côté (jamais perdue)
+        if (tIci >= tLigne) { mettreDeCote("compte", data.valeur, tLigne); await envoyer(); rendre(); return; }
+        mettreDeCote("appareil", att, tIci);
         localStorage.removeItem(ATTENTE); localStorage.removeItem(ATTENTE_T);
       }
       if (data && data.valeur && data.valeur !== localStorage.getItem(KEY)) {
@@ -315,6 +323,7 @@
           </div>
         </div>
       </div>
+      ${bandeauSauvegarde()}
       <div class="e-semaines etroit" role="radiogroup" aria-label="Type de semaine">
         ${WEEKS.map(w => `<button class="chip ${state.week === w[0] ? "on" : ""}" data-week="${w[0]}" role="radio" aria-checked="${state.week === w[0]}">${esc(w[1])}</button>`).join("")}
       </div>
@@ -552,6 +561,56 @@
     };
   }
 
+  // ----- deux versions différentes : aperçu de la journée dans chacune, et c'est toi qui choisis
+  function apercu(txt) {
+    const sauv = state;
+    try {
+      const st = JSON.parse(txt); if (!st || !st.weeks || !st.weeks.paire) return [];
+      for (const c of ["manques", "manqueAjouts", "jourVides", "videOn", "modifs"]) st[c] = st[c] || {};
+      state = st;
+      const di = (new Date().getDay() + 6) % 7;
+      return layout(jourComplet(di).map(it => effectif(it, di)).filter(Boolean)).filter(x => x.k !== "d").map(x => fmt(x.ds) + " " + x.l);
+    } catch (e) { return []; } finally { state = sauv; }
+  }
+  const quandTxt = t => t ? new Date(t).toLocaleString("fr-FR", {weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit"}) : "date inconnue";
+  function choisirVersion(ici, tIci, ligne, tLigne) {
+    modal = {mode: "versions"};
+    feuille().classList.add("ouvert");
+    const f = $("#e-feuille .feuille");
+    const bloc = (cle, titre, t, txt) => `<button class="e-version" data-version="${cle}">
+      <b>${titre}</b><span>changée ${esc(quandTxt(t))}</span>
+      <span class="e-version-jour">Aujourd'hui : ${esc(apercu(txt).slice(0, 6).join(" · ") || "rien")}</span></button>`;
+    f.innerHTML = `
+      <h3>🤔 Deux versions différentes</h3>
+      <p class="sous" style="margin:0">Cet appareil et ton compte n'ont pas le même emploi du temps. Laquelle garder ?
+        L'autre est mise de côté : tu pourras la reprendre si tu te trompes.</p>
+      ${bloc("appareil", "📱 Celle de cet appareil", tIci, ici)}
+      ${bloc("compte", "☁️ Celle de ton compte", tLigne, ligne)}`;
+    f.onclick = async e => {
+      const b = e.target.closest("[data-version]"); if (!b) return;
+      f.onclick = null;
+      if (b.dataset.version === "appareil") {
+        mettreDeCote("compte", ligne, tLigne);
+        state = JSON.parse(ici); save();
+      } else {
+        mettreDeCote("appareil", ici, tIci);
+        localStorage.removeItem(ATTENTE); localStorage.removeItem(ATTENTE_T);
+        state = JSON.parse(ligne); localStorage.setItem(KEY, ligne);
+        window.dispatchEvent(new Event("hope-edt"));
+      }
+      fermer(); statut("☁️ Synchronisé", "ok"); rendre();
+    };
+  }
+  function bandeauSauvegarde() {
+    let sv = null;
+    try { sv = JSON.parse(localStorage.getItem(SAUVEGARDE)); } catch (e) {}
+    if (!sv || !sv.valeur || Date.now() - sv.quand > 7 * 864e5) return "";
+    return `<div class="e-sauvegarde etroit">⚠️ Deux versions de ton emploi du temps se sont croisées. Hope a gardé la plus récente
+      et a mis de côté ${sv.quoi === "compte" ? "celle de ton compte" : "celle de cet appareil"} (changée ${esc(quandTxt(sv.t))}).
+      <div class="e-sauvegarde-btns"><button class="btn petit" data-e="reprendre">↩️ Reprendre l'autre version</button>
+      <button class="btn petit" data-e="garder">✖️ C'est bon</button></div></div>`;
+  }
+
   // ----- connexion au compte (la même que dans ton appli emploi du temps)
   function ouvrirConnexion() {
     modal = {mode: "connexion"};
@@ -570,7 +629,7 @@
       const {data, error} = await client.auth.signInWithPassword({email: $("#e-mail").value.trim(), password: $("#e-mdp").value});
       if (error) { err.textContent = "Connexion impossible : vérifie l'adresse et le mot de passe."; return; }
       session = data.session; $("#e-feuille .feuille").onclick = null; fermer();
-      statut("Synchronisation…"); await tirer(); rendre();
+      statut("Synchronisation…"); await tirer(true); rendre();
     };
   }
 
@@ -592,6 +651,15 @@
       if (quoi === "deco") { client.auth.signOut().then(() => { session = null; statut("Déconnectée : tes changements restent sur cet appareil", "ko"); rendre(); }); return; }
       if (quoi === "connexion") return ouvrirConnexion();
       if (quoi === "vacances") return ouvrirVacances();
+      if (quoi === "garder") { localStorage.removeItem(SAUVEGARDE); return rendre(); }
+      if (quoi === "reprendre") {   // on échange : la version mise de côté revient, l'actuelle est mise de côté à son tour
+        let sv = null; try { sv = JSON.parse(localStorage.getItem(SAUVEGARDE)); } catch (e2) {}
+        if (!sv) return rendre();
+        const actuelle = JSON.stringify(state);
+        state = JSON.parse(sv.valeur); save();
+        mettreDeCote(sv.quoi === "compte" ? "appareil" : "compte", actuelle, Date.now());
+        return rendre();
+      }
     }
     const w = e.target.closest("[data-week]");
     if (w) { state.week = w.dataset.week; save(); return rendre(); }
