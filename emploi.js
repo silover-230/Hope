@@ -284,6 +284,7 @@
     const dayList = jourComplet(di), vac = !manque && !vide ? vacancesDe(di) : null;
     const items = layout(dayList.map(it => effectif(it, di)).filter(Boolean))
       .map(it => ({...it, modifie: !!modifDe(di, it.id)}));
+    const enleves = layout(dayList.filter(it => (modifDe(di, it.id) || {}).cache));   // « enlevés juste cette semaine »
     let tout = []; for (let i = 0; i < 7; i++) tout = tout.concat(jourComplet(i));
     const lundi = new Date(); lundi.setDate(lundi.getDate() - auj);
     const dateDe = i => { const d = new Date(lundi); d.setDate(lundi.getDate() + i); return d; };
@@ -337,6 +338,15 @@
           }).join("") || `<div class="vide">Rien de prévu 🌿</div>`}
         </div>
         <button class="btn jaune e-ajout" data-add="${di}">➕ Ajouter un créneau</button>
+        ${enleves.length ? `<div class="e-enleves">
+          <div class="e-enleves-titre">🙈 Enlevés juste cette semaine <span>(ils reviennent lundi)</span></div>
+          ${enleves.map(it => `<div class="e-enleve">
+            <span class="e-enleve-nom"><b>${esc(it.l)}</b> · ${esc(heureTexte(it))}</span>
+            <span class="e-enleve-btns">
+              <button class="btn petit" data-remettre-e="${esc(it.id)}">↩️ Remettre</button>
+              <button class="btn petit e-suppr" data-toujours-e="${esc(it.id)}">🗑️ Pour toujours</button>
+            </span></div>`).join("")}
+        </div>` : ""}
       </div>
       <p class="sous etroit e-aide">Touche un créneau pour le modifier. Appuie longtemps dessus puis glisse pour le changer de place. Le rond à droite se coche quand c'est fait : tout se remet à zéro chaque lundi.</p>`;
   }
@@ -597,6 +607,17 @@
     if (ck) return toggleDone(ck.dataset.check);
     const ad = e.target.closest("[data-add]");
     if (ad) return ouvrirAjout(+ad.dataset.add);
+    const re = e.target.closest("[data-remettre-e]");
+    if (re) { if (state.modifs) delete state.modifs[cleModif(jourChoisi, re.dataset.remettreE)]; save(); return rendre(); }
+    const pt = e.target.closest("[data-toujours-e]");
+    if (pt) {
+      if (pt.dataset.sur !== "1") { pt.dataset.sur = "1"; pt.textContent = "🗑️ Sûre ? Re-clique"; return; }
+      const id = pt.dataset.toujoursE;
+      if (state.modifs) delete state.modifs[cleModif(jourChoisi, id)];
+      const list = listeDe(jourChoisi), idx = list.findIndex(x => x.id === id);
+      if (idx >= 0) list.splice(idx, 1);
+      save(); return rendre();
+    }
     const it = e.target.closest("[data-id]");
     if (it && !it.disabled) ouvrirEdition(it.dataset.id, +it.dataset.day);
   });
