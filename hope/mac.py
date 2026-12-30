@@ -36,6 +36,7 @@ DOSSIER = Path(os.environ.get("HOPE_DOSSIER_MAC") or Path.home() / "Library/Appl
 ETAT = DOSSIER / "navigateur.json"           # « appareil mémorisé » (reste sur ton Mac)
 CACHE_SEANCES = DOSSIER / "seances.json"     # séances passées déjà lues (elles ne changent plus)
 DERNIER = DOSSIER / "dernier_envoi.json"
+LANCEMENT = DOSSIER / "dernier_lancement.txt"   # dernière fois que le Mac a demandé à GitHub de refaire le planning
 JOURNAL = DOSSIER / "hope.log"
 SERVICE = "hope-ecoledirecte"
 GITHUB = "https://api.github.com"
@@ -212,6 +213,25 @@ def garder_etat(etat: dict) -> None:
     ETAT.chmod(0o600)
 
 
+def relancer_hope(gh: GitHub, forcer: bool = False) -> None:
+    """Demande à GitHub de refaire le planning (au plus une fois toutes les 50 min).
+
+    Les lancements automatiques de GitHub arrivent parfois avec des heures de retard : tant que ton Mac
+    est allumé, c'est lui qui relance Hope, pour que tes notifs et ton emploi du temps restent à jour.
+    """
+    try:
+        dernier = datetime.fromisoformat(LANCEMENT.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        dernier = None
+    if not forcer and dernier and maintenant() - dernier < timedelta(minutes=50):
+        return
+    try:
+        gh.lancer_hope()
+        LANCEMENT.write_text(maintenant().isoformat(), encoding="utf-8")
+    except Exception as e:
+        log(f"(GitHub n'a pas pu être relancé : {e})")
+
+
 def envoyer(gh: GitHub, code: str, cahier: dict, forcer: bool = False) -> bool:
     """Chiffre et envoie le cahier s'il a changé (ou s'il n'a pas été envoyé depuis 6 h)."""
     empreinte = hashlib.sha256(json.dumps({k: cahier.get(k) for k in ("a_venir", "jours", "erreur")},
@@ -223,12 +243,12 @@ def envoyer(gh: GitHub, code: str, cahier: dict, forcer: bool = False) -> bool:
     vieux = not avant.get("quand") or maintenant() - datetime.fromisoformat(avant["quand"]) > timedelta(hours=6)
     if not forcer and avant.get("empreinte") == empreinte and not vieux:
         log("Rien de neuf dans le cahier de texte.")
+        relancer_hope(gh)
         return False
     boite = chiffrer(cahier, code)
     gh.envoyer_fichier(FICHIER_CAHIER, json.dumps(boite).encode(), "Hope : cahier de texte (chiffré)")
     DERNIER.write_text(json.dumps({"empreinte": empreinte, "quand": maintenant().isoformat()}), encoding="utf-8")
-    if avant.get("empreinte") != empreinte or forcer:
-        gh.lancer_hope()
+    relancer_hope(gh, forcer=avant.get("empreinte") != empreinte or forcer)
     log("Cahier de texte envoyé à Hope ✅")
     return True
 

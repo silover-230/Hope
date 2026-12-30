@@ -122,17 +122,19 @@ print(f"2. GitHub : {len(d['devoirs'])} devoirs, {len(d['evals'])} évals, plans
 
 # ---- 3. synchro auto du Mac une heure plus tard : pas de question, rien de neuf -> pas d'envoi
 os.environ["HOPE_MAINTENANT"] = "2026-12-11T18:00"
-assert mac.main(["synchro"]) == 0 and gh.lancements == 1
+assert mac.main(["synchro"]) == 0 and gh.lancements == 2, gh.lancements   # GitHub relancé (planning à jour)
+os.environ["HOPE_MAINTENANT"] = "2026-12-11T18:20"
+assert mac.main(["synchro"]) == 0 and gh.lancements == 2, gh.lancements   # pas plus d'une fois toutes les 50 min
 # la nuit : Hope dort
 os.environ["HOPE_MAINTENANT"] = "2026-12-11T23:30"
 assert mac.main(["synchro"]) == 0
-print("3. Synchro auto sans question, pas d'envoi inutile, rien la nuit : OK")
+print("3. Synchro auto sans question, pas d'envoi inutile, GitHub relancé 1 fois par heure max, rien la nuit : OK")
 
 # ---- 4. nouvelle éval -> envoi + GitHub relancé -> notif dédiée
 site.ed.a_venir["2026-12-16"] = [{"idDevoir": 30, "matiere": "SVT", "interrogation": True, "effectue": False, "donneLe": "2026-12-11"}]
 site.ed.contenus[30] = "<p>Évaluation : la cellule</p>"
 os.environ["HOPE_MAINTENANT"] = "2026-12-11T19:00"
-assert mac.main(["synchro"]) == 0 and gh.lancements == 2
+assert mac.main(["synchro"]) == 0 and gh.lancements == 3, gh.lancements
 (depot / "cahier.enc.json").write_bytes(gh.fichiers["cahier.enc.json"])
 envoyees.clear()
 assert sync.main() == 0
