@@ -8,6 +8,7 @@
   "use strict";
   const KEY = "emploi-du-temps-v1";
   const ATTENTE = "hope-edt-attente";          // modif pas encore envoyée en ligne
+  const ATTENTE_T = "hope-edt-attente-t";      // … et quand elle a été faite (pour savoir qui est le plus récent)
   const SUPABASE_URL = "https://jwrgbjflioysmttcgudf.supabase.co";
   const SUPABASE_CLE = "sb_publishable_v52joOn5zmgYV3bBkunY1g_7rYqDDa-";
 
@@ -96,15 +97,17 @@
   }
 
   // ----- enregistrer (ici + en ligne) et prévenir le reste de Hope
-  function save() {
+  // localSeulement : petits rangements automatiques (pas une modif de ta part) -> on ne les envoie pas en ligne,
+  // sinon une vieille copie d'un appareil pourrait écraser ce que tu as changé ailleurs
+  function save(localSeulement) {
     const wk = weekKey();
     if (state.done) Object.keys(state.done).forEach(k => { if (k.indexOf(wk + "|") !== 0) delete state.done[k]; });
     const txt = JSON.stringify(state);
     try {
       localStorage.setItem(KEY, txt);
-      localStorage.setItem(ATTENTE, txt);
+      if (!localSeulement) { localStorage.setItem(ATTENTE, txt); localStorage.setItem(ATTENTE_T, String(Date.now())); }
     } catch (e) { statut("⚠️ Impossible d'enregistrer sur cet appareil", "ko"); }
-    envoyer();
+    if (!localSeulement) envoyer();
     window.dispatchEvent(new Event("hope-edt"));   // « Ma semaine » se met à jour tout de suite
   }
 
@@ -119,16 +122,22 @@
       const {error} = await client.from("donnees").upsert([{user_id: session.user.id, cle: KEY, valeur: txt, maj: new Date().toISOString()}],
         {onConflict: "user_id,cle"});
       if (error) throw error;
-      if (localStorage.getItem(ATTENTE) === txt) localStorage.removeItem(ATTENTE);
+      if (localStorage.getItem(ATTENTE) === txt) { localStorage.removeItem(ATTENTE); localStorage.removeItem(ATTENTE_T); }
       statut("☁️ Synchronisé", "ok");
     } catch (e) { console.warn(e); statut("📴 Hors ligne : sera envoyé plus tard", "ko"); }
   }
   async function tirer() {
     if (!client || !session) return;
     try {
-      const {data, error} = await client.from("donnees").select("valeur").eq("cle", KEY).maybeSingle();
+      const {data, error} = await client.from("donnees").select("valeur, maj").eq("cle", KEY).maybeSingle();
       if (error) throw error;
-      if (localStorage.getItem(ATTENTE)) { await envoyer(); return; }   // ta dernière modif d'ici passe en premier
+      if (localStorage.getItem(ATTENTE)) {
+        // une modif d'ici attend d'être envoyée : elle passe en premier… sauf si tu as changé quelque chose
+        // ailleurs APRÈS (téléphone, Mac, carnet) : alors c'est la version en ligne, plus récente, qui gagne
+        const tIci = Number(localStorage.getItem(ATTENTE_T)) || 0, tLigne = data && data.maj ? Date.parse(data.maj) : 0;
+        if (!(data && data.valeur && tLigne > tIci)) { await envoyer(); return; }
+        localStorage.removeItem(ATTENTE); localStorage.removeItem(ATTENTE_T);
+      }
       if (data && data.valeur && data.valeur !== localStorage.getItem(KEY)) {
         const st = JSON.parse(data.valeur);
         if (st && st.weeks && st.weeks.paire) {
@@ -150,7 +159,9 @@
     await tirer();
   }
   window.addEventListener("online", envoyer);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && session && ouverte()) tirer(); });
+  // la version en ligne est relue quand tu reviens sur Hope (ou le carnet), et toutes les 3 minutes tant que c'est affiché
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && session) tirer(); });
+  setInterval(() => { if (!document.hidden && session) tirer(); }, 3 * 60e3);
   window.addEventListener("storage", e => {   // ton appli emploi du temps ouverte dans un autre onglet
     if (e.key === KEY) { const st = load(); if (st) { state = st; rendre(); } }
   });
@@ -210,7 +221,7 @@
         }
       }
     });
-    if (!state.dfl || !state.dfl2 || changed) { state.dfl = 1; state.dfl2 = 1; save(); }
+    if (!state.dfl || !state.dfl2 || changed) { state.dfl = 1; state.dfl2 = 1; save(true); }
   }
   function pruneWeek() {   // les créneaux ajoutés « pour cette semaine » disparaissent le lundi suivant
     const wk = weekKey();
@@ -712,7 +723,7 @@
 
   // ----- ce que Hope appelle
   window.EmploiDuTemps = {
-    ouvrir() { const st = load(); if (st) state = st; rendre(); demarrerCompte(); if (session) tirer(); },
+    ouvrir() { const st = load(); if (st) state = st; rendre(); if (session) tirer(); else demarrerCompte(); },
     rendre,
     demarrer: demarrerCompte,      // au déverrouillage : récupère ta dernière version en ligne
     couleurs: COULEUR
