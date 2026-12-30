@@ -109,6 +109,15 @@ def creneaux_du_jour(etat: dict, jour: date, aujourd_hui: date) -> list[dict]:
         semaine = weeks.get(type_de_semaine(etat, jour, aujourd_hui)) or []
         items = semaine[di] if di < len(semaine) else []
         statut = "normal"
+    if meme_semaine and statut in ("normal", "vacances"):   # changements « seulement cette semaine »
+        modifs = etat.get("modifs") or {}
+        nouveaux = []
+        for it in items:
+            m = modifs.get(f"{cle}|{it.get('id')}") if isinstance(it, dict) else None
+            if m and m.get("cache"):
+                continue
+            nouveaux.append({**it, **m} if m else it)
+        items = nouveaux
     out = []
     for it in items:
         try:

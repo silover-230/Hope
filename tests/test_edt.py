@@ -203,4 +203,13 @@ donnees_g = {"evals": [{"cle": "fr2", "matiere": "Français", "date": "2027-01-1
 sync.replanifier(donnees_g, cfg, datetime(2026, 12, 15, 17, 30))
 assert donnees_g["evals"][0]["analyse"]["genre"] == "ecriture" and donnees_g["evals"][0]["plan"]
 print("9. Texte à écrire :", len(plan_r), "séances,", jours_r[0], "→", jours_r[-1], "| genre choisi sur le site appliqué : OK")
+# ---- 10. créneau habituel changé « seulement cette semaine » : l'habituel revient la semaine d'après
+etat_m = {"week": "paire", "vacances": [], "weeks": {"paire": [[{"id": "a", "s": 480, "d": 60, "k": "c", "l": "Cours"},
+          {"id": "b", "s": 1110, "d": 60, "k": "v", "l": "Devoirs"}]] + [[]] * 6, "impaire": [[{"id": "b", "s": 1110, "d": 60, "k": "v", "l": "Devoirs"}]] + [[]] * 6},
+          "modifs": {"2027-01-04|0|b": {"s": 1140, "d": 60, "k": "v", "l": "Devoirs", "det": ""}, "2027-01-04|0|a": {"cache": True}}}
+cette = edt.creneaux_du_jour(etat_m, date(2027, 1, 4), date(2027, 1, 5))
+assert [(c["nom"], c["debut"]) for c in cette] == [("Devoirs", 1140)], cette
+apres = edt.creneaux_du_jour(etat_m, date(2027, 1, 11), date(2027, 1, 5))
+assert [(c["nom"], c["debut"]) for c in apres] == [("Devoirs", 1110)], apres
+print("10. Changement « seulement cette semaine » puis retour à l'habituel : OK")
 print("Tout est vert ✅ (emploi du temps)")

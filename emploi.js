@@ -221,6 +221,18 @@
       }
     }));
   }
+  // un jour « normal » (semaine paire/impaire/vacances…) : ses créneaux sont ceux du modèle, qu'on garde intact
+  function estModele(di) {
+    const k = weekKey() + "|" + di;
+    return !(state.videOn && state.videOn[k] && state.jourVides && state.jourVides[k]) && !(state.manques && state.manques[k]);
+  }
+  // changements « seulement cette semaine » : rangés à part, le modèle ne bouge pas et revient le lundi suivant
+  const cleModif = (di, id) => weekKey() + "|" + di + "|" + id;
+  function modifDe(di, id) { return estModele(di) ? (state.modifs || {})[cleModif(di, id)] || null : null; }
+  function effectif(it, di) {
+    const m = modifDe(di, it.id);
+    return m ? (m.cache ? null : {...it, ...m, modifie: true}) : it;
+  }
   function manqueItems(di) {
     const base = seedWeek([MANQUE])[0];
     base.forEach((it, i) => { it.id = "manque-" + di + "-" + i; });
@@ -244,7 +256,7 @@
   }
   function nettoyerSemaine() {
     const wk = weekKey() + "|";
-    for (const champ of ["manques", "manqueAjouts", "jourVides", "videOn"]) {
+    for (const champ of ["manques", "manqueAjouts", "jourVides", "videOn", "modifs"]) {
       state[champ] = state[champ] || {};
       Object.keys(state[champ]).forEach(k => { if (k.indexOf(wk) !== 0) delete state[champ][k]; });
     }
@@ -270,7 +282,8 @@
     const di = jourChoisi, kd = weekKey() + "|" + di;
     const manque = !!state.manques[kd], vide = !!(state.videOn && state.videOn[kd]);
     const dayList = jourComplet(di), vac = !manque && !vide ? vacancesDe(di) : null;
-    const items = layout(dayList);
+    const items = layout(dayList.map(it => effectif(it, di)).filter(Boolean))
+      .map(it => ({...it, modifie: !!modifDe(di, it.id)}));
     let tout = []; for (let i = 0; i < 7; i++) tout = tout.concat(jourComplet(i));
     const lundi = new Date(); lundi.setDate(lundi.getDate() - auj);
     const dateDe = i => { const d = new Date(lundi); d.setDate(lundi.getDate() + i); return d; };
@@ -315,7 +328,7 @@
             return `<div class="e-wrap">
               <button class="e-case k-${it.k} ${it.ins ? "ins" : ""} ${done ? "fait" : ""}" style="--e:${COULEUR[it.k] || "#fff"}"
                 data-id="${esc(it.id)}" data-day="${di}" ${it.fixed ? 'data-fixed="1"' : ""} ${bloque ? "disabled" : ""}>
-                <span class="e-h">${esc(heureTexte(it))}${it.fixed ? " · 📌" : ""}${it.ins ? " · cette semaine" : ""}</span>
+                <span class="e-h">${esc(heureTexte(it))}${it.fixed ? " · 📌" : ""}${it.ins ? " · cette semaine" : ""}${it.modifie ? " · ✏️ changé cette semaine" : ""}</span>
                 <span class="e-l">${esc(it.l)}</span>
                 ${it.det ? `<span class="e-d">${esc(it.det)}</span>` : ""}
               </button>
@@ -359,14 +372,26 @@
         <label class="champ">Durée (min)<input id="e-duree" type="number" min="0" max="720" step="1" value="${it ? it.d : 60}"></label>
       </div>
       <label class="champ">Note<textarea id="e-note" maxlength="200" placeholder="Ex. Ils ont proposé le restau à 12h30">${esc(it ? it.det || "" : "")}</textarea></label>
-      <div class="champ">Jour(s)</div>
-      <div class="choix" id="e-jours"></div>
-      <label class="e-chk"><input type="checkbox" id="e-def" ${it && !it.ins ? "checked" : ""}> Par défaut (ne disparaît pas le lundi suivant)</label>
+      ${modal.habituel ? `
+      <div class="champ">Ce changement vaut…</div>
+      <div class="choix" id="e-portee">
+        <button type="button" class="chip ${modal.portee === "semaine" ? "on" : ""}" data-portee="semaine">📌 Seulement cette semaine</button>
+        <button type="button" class="chip ${modal.portee === "toujours" ? "on" : ""}" data-portee="toujours">🔁 Toutes les semaines</button>
+      </div>
+      <p class="sous e-portee-aide" id="e-portee-aide" style="margin:0 2px">${modal.portee === "semaine"
+        ? "Lundi prochain, ce créneau reprend son horaire et son nom habituels."
+        : "Ton créneau habituel change pour de bon (toutes les semaines)."}</p>` : ""}
+      <div id="e-jours-zone" ${modal.habituel && modal.portee === "semaine" ? "hidden" : ""}>
+        <div class="champ">Jour(s)</div>
+        <div class="choix" id="e-jours"></div>
+      </div>
+      ${modal.habituel ? "" : `<label class="e-chk"><input type="checkbox" id="e-def" ${it && !it.ins ? "checked" : ""}> Par défaut (ne disparaît pas le lundi suivant)</label>`}
       <p id="e-err" class="e-err" hidden></p>
       <div class="boutons">
         <button class="btn jaune" data-f="save">Enregistrer ✨</button>
         <button class="btn" data-f="cancel">Annuler</button>
-        ${edit ? `<button class="btn e-suppr" data-f="delete">🗑️ Supprimer</button>` : ""}
+        ${edit && modal.dejaModifie ? `<button class="btn" data-f="habitude">↩️ Remettre comme d'habitude</button>` : ""}
+        ${edit ? `<button class="btn e-suppr" data-f="delete">🗑️ Supprimer${modal.habituel && modal.portee === "semaine" ? " cette semaine" : ""}</button>` : ""}
       </div>`;
     dessinerJours();
   }
@@ -380,8 +405,12 @@
     feuille().classList.add("ouvert"); dessinerFeuille(null); $("#e-nom").focus();
   }
   function ouvrirEdition(id, day) {
-    const it = listeDe(day).find(x => x.id === id); if (!it) return;
-    modal = {mode: "edit", id, day, kind: it.k}; selDays = [day];
+    const base = listeDe(day).find(x => x.id === id); if (!base) return;
+    const it = effectif(base, day) || base;
+    const habituel = estModele(day) && !base.ins;   // créneau par défaut : on peut le changer juste cette semaine
+    const dejaModifie = !!modifDe(day, id);
+    // par défaut « seulement cette semaine » : un changement ne touche pas tes horaires habituels sans que tu le choisisses
+    modal = {mode: "edit", id, day, kind: it.k, habituel, dejaModifie, portee: habituel ? "semaine" : null}; selDays = [day];
     feuille().classList.add("ouvert"); dessinerFeuille(it);
   }
   function fermer() { const f = $("#e-feuille"); if (f) f.classList.remove("ouvert"); modal = null; }
@@ -406,11 +435,32 @@
       else { const i = +j.dataset.d; selDays = edit ? [i] : selDays.indexOf(i) >= 0 ? selDays.filter(x => x !== i) : selDays.concat([i]); }
       return dessinerJours();
     }
+    const po = e.target.closest("[data-portee]");
+    if (po) {
+      modal.portee = po.dataset.portee;
+      document.querySelectorAll("#e-portee .chip").forEach(b => b.classList.toggle("on", b === po));
+      $("#e-portee-aide").textContent = modal.portee === "semaine"
+        ? "Lundi prochain, ce créneau reprend son horaire et son nom habituels."
+        : "Ton créneau habituel change pour de bon (toutes les semaines).";
+      $("#e-jours-zone").hidden = modal.portee === "semaine";
+      const sp = $('#e-feuille [data-f="delete"]');
+      if (sp) { sp.textContent = "🗑️ Supprimer" + (modal.portee === "semaine" ? " cette semaine" : ""); delete sp.dataset.sur; }
+      return;
+    }
     const f = e.target.closest("[data-f]"); if (!f) return;
     if (f.dataset.f === "cancel") return fermer();
+    if (f.dataset.f === "habitude") {
+      if (state.modifs) delete state.modifs[cleModif(modal.day, modal.id)];
+      save(); fermer(); return rendre();
+    }
     if (f.dataset.f === "save") return enregistrer();
     if (f.dataset.f === "delete") {
       if (f.dataset.sur !== "1") { f.dataset.sur = "1"; f.textContent = "🗑️ Sûre ? Re-clique"; return; }
+      if (modal.habituel && modal.portee === "semaine") {   // il revient lundi prochain
+        state.modifs = state.modifs || {}; state.modifs[cleModif(modal.day, modal.id)] = {cache: true};
+        save(); fermer(); return rendre();
+      }
+      if (state.modifs) delete state.modifs[cleModif(modal.day, modal.id)];
       const list = listeDe(modal.day), idx = list.findIndex(x => x.id === modal.id);
       if (idx >= 0) list.splice(idx, 1);
       save(); fermer(); rendre();
@@ -422,7 +472,14 @@
     if (!deb) { err.textContent = "Indique une heure de début 🙂"; err.hidden = false; return; }
     if (modal.mode === "add" && !selDays.length) { err.textContent = "Choisis au moins un jour 🙂"; err.hidden = false; return; }
     const name = $("#e-nom").value.trim() || "Créneau", s = hmToMin(deb), d = dureeSaisie();
-    const note = $("#e-note").value.trim(), def = $("#e-def").checked;
+    const note = $("#e-note").value.trim(), def = $("#e-def") ? $("#e-def").checked : true;
+    if (modal.mode === "edit" && modal.habituel && modal.portee === "semaine") {
+      // seulement cette semaine : le modèle ne change pas
+      state.modifs = state.modifs || {};
+      state.modifs[cleModif(modal.day, modal.id)] = {s, d, k: modal.kind, l: name, det: note};
+      save(); fermer(); return rendre();
+    }
+    if (modal.mode === "edit" && state.modifs) delete state.modifs[cleModif(modal.day, modal.id)];
     if (modal.mode === "add") {
       selDays.forEach(dd => {
         const nouveau = {id: newId(), s, d, k: modal.kind, l: name, det: note, ins: !def, wk: def ? undefined : weekKey()};

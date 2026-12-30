@@ -597,6 +597,10 @@ function creneauxLocaux(st, jIso){
   else if (meme && (st.manques || {})[cle]) { items = ((st.weeks.manque || [])[di] || []).concat((st.manqueAjouts || {})[cle] || []); statut = "manque"; }
   else if (vacancesDu(st, jIso) && st.weeks.vac) { items = st.weeks.vac[di] || []; statut = "vacances"; }
   else items = (st.weeks[typeSemaine(st, jIso)] || [])[di] || [];
+  if (meme && (statut === "normal" || statut === "vacances")) {   // changements « seulement cette semaine »
+    const modifs = st.modifs || {};
+    items = items.map(it => { const m = modifs[cle + "|" + it.id]; return m ? (m.cache ? null : {...it, ...m}) : it; }).filter(Boolean);
+  }
   const out = items.filter(it => Number.isFinite(+it.s) && Number.isFinite(+it.d))
     .map(it => ({debut: +it.s, fin: +it.s + +it.d, type: it.k || "a", nom: it.l || "", detail: it.det || "", statut}))
     .sort((a, b) => a.debut - b.debut);
