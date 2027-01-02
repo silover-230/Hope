@@ -428,10 +428,10 @@ $("#oublier").addEventListener("click", () => { store.del("hope-code"); location
 /* ---------- tes réglages : devoirs ajoutés par toi + devoirs « en plusieurs fois » ----------
    Gardés sur cet appareil, et envoyés chiffrés (avec ton code) à Hope sur GitHub via ntfy,
    pour que tes notifs suivent aussi (à la prochaine synchro, en général moins de 30 min). */
-const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}, genres:{}};
+const REG_VIDE = {t:0, decoupes:{}, perso:[], caches:{}, genres:{}, deplaces:{}};
 // anciennes versions enregistrées sans « caches » (ou abîmées) : on complète, sinon tout le site plantait
 const nettoyerRegInit = r => (r && typeof r === "object")
-  ? {t: +r.t || 0, decoupes: r.decoupes || {}, perso: Array.isArray(r.perso) ? r.perso : [], caches: r.caches || {}, genres: r.genres || {}}
+  ? {t: +r.t || 0, decoupes: r.decoupes || {}, perso: Array.isArray(r.perso) ? r.perso : [], caches: r.caches || {}, genres: r.genres || {}, deplaces: r.deplaces || {}}
   : {...REG_VIDE};
 let REG = nettoyerRegInit(store.get("hope-reglages", REG_VIDE));
 const sujetReg = () => D && D.ntfy ? `https://ntfy.sh/${encodeURIComponent(D.ntfy)}-reglages` : null;
@@ -445,7 +445,9 @@ function nettoyerReg(r){
   const genres = {};
   const clesEvals = new Set((D && D.evals || []).map(e => e.cle));
   for (const [k, v] of Object.entries(r.genres || {})) if (!D || clesEvals.has(k)) genres[k] = v;
-  return {t: r.t || 0, decoupes, perso, caches, genres};
+  const deplaces = {};
+  for (const [k, v] of Object.entries(r.deplaces || {})) if (v >= t) deplaces[k] = v;
+  return {t: r.t || 0, decoupes, perso, caches, genres, deplaces};
 }
 async function envoyerReg(){
   const url = sujetReg(); if (!url || !CODE) return false;
@@ -643,7 +645,7 @@ function placerLocalement(blocs){
     libre[j] = fen[j].map(([a, b]) => [a, b]);
   }
   libre[tIso] = libre[tIso].map(([a, b]) => [Math.max(a, minute), b]).filter(([a, b]) => b - a >= 10);
-  const cleTri = b => b.pour + b.date + (b.type === "devoir" ? 1 : 0) + (b.ecart ? 1 : 0);
+  const cleTri = b => (b.deplace ? "0" : "1") + b.pour + b.date + (b.type === "devoir" ? 1 : 0) + (b.ecart ? 1 : 0);
   const tri = blocs.slice().sort((x, y) => cleTri(x).localeCompare(cleTri(y)));
   const deborde = {}, finGroupe = {}, joursDv = {};
   for (const b of tri) {
@@ -652,7 +654,8 @@ function placerLocalement(blocs){
     const ordre = [];
     for (let d = new Date(prevu); d >= t; d.setDate(d.getDate() - 1)) ordre.push(iso(d));
     for (let d = new Date(prevu); d.setDate(d.getDate() + 1), d <= dernier;) ordre.push(iso(d));
-    if (b.chaque_jour) {
+    if (b.deplace) { ordre.length = 0; ordre.push(b.date); }   // jour choisi par toi : on n'y touche pas
+    else if (b.chaque_jour) {
       ordre.length = 0; ordre.push(b.date);
       if (!(fen[b.date] || []).length && b.date in fen) { b.saute = true; continue; }
     }
@@ -707,6 +710,11 @@ function tousLesBlocs(){
       out.push({...b, type: b.type || "travail", matiere: e.matiere, pour: e.date, dateEval: e.date});
   for (const b of planifierDevoirs()) if (!(b.id in REG.caches)) out.push(b);
   for (const b of tachesDeLaSemaine()) if (!(b.id in REG.caches)) out.push(b);
+  const tIso = iso(auj());
+  for (const b of out) {   // « 🔁 Faire autre chose à la place » / « ⏩ Avancer » : le jour que TU as choisi
+    const j = (REG.deplaces || {})[b.id];
+    if (j && j >= tIso && j < b.pour) { b.date = j; b.deplace = true; }
+  }
   placerLocalement(out);
   return out.filter(b => !b.saute).sort((a, b) => (a.date + (a.heure||"")).localeCompare(b.date + (b.heure||"")));
 }
@@ -812,7 +820,8 @@ function rendreSemaine(){
     </div>
     <div class="bandeau-jours">${bandeau}</div>
     ${jourHtml}
-    <div class="ajout-haut"><button class="btn jaune" data-ajout="${j >= tIso ? j : ""}">➕ Ajouter un devoir</button></div>
+    <div class="ajout-haut" style="gap:10px;flex-wrap:wrap"><button class="btn jaune" data-ajout="${j >= tIso ? j : ""}">➕ Ajouter un devoir</button>
+      ${j >= tIso ? `<button class="btn" data-avancer="${j}">⏩ Avancer un travail prévu</button>` : ""}</div>
     <div class="legende"><span class="k rev">📚 révision</span> séance pour une éval <span class="k">✏️ devoir</span> à faire avant le jour de rendu</div>`;
 }
 
@@ -834,6 +843,7 @@ function ouvrirDetail(id){
     <div class="boutons">
       <button class="btn jaune" data-go="${b.minutes}" data-label="${esc(b.matiere + " : " + b.tache)}">▶ Lancer ${b.minutes} min</button>
       <button class="btn" data-coche="${esc(b.id)}">${estFait(b.id) ? "Pas encore fait ↺" : "C'est fait ✓"}</button>
+      ${b.date >= iso(auj()) && !estFait(b.id) ? `<button class="btn" data-echanger="${esc(b.id)}">🔁 Faire autre chose à la place</button>` : ""}
       <button class="btn" data-cacher="${esc(b.id)}" data-limite="${esc(b.pour || b.date)}">🗑️ Supprimer cette séance</button>
       ${ev ? (ev.fiche ? `<button class="btn" data-fiche="${iEval}">✨ Fiche</button>` : `<button class="btn" data-claude="${iEval}">✨ Fiche avec Claude</button>`) : ""}
       <button class="btn" data-fermer>Fermer</button>
@@ -879,6 +889,30 @@ function itemDevoir(d){
           : `<button class="btn petit" data-cacher="dv-${esc(d.id)}" data-limite="${esc(d.date)}">🗑️ Supprimer</button>`}</div>` : ""}
     </div>
   </div>`;
+}
+
+/* ---------- « 🔁 Faire autre chose à la place » et « ⏩ Avancer un travail prévu » ----------
+   echange = la séance qu'on ne fait pas (elle prend la place de celle choisie) ; sinon on avance juste vers « jour » */
+function ouvrirChoixTravail(jour, echange){
+  const tous = tousLesBlocs(), base = echange ? tous.find(x => x.id === echange) : null;
+  const j = base ? base.date : jour;
+  const choix = tous.filter(x => x.id !== echange && !estFait(x.id) && x.date >= iso(auj()) && x.date !== j && j < x.pour && !x.routine)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.matiere.localeCompare(b.matiere)).slice(0, 40);
+  const parJour = {};
+  for (const x of choix) (parJour[x.date] ||= []).push(x);
+  $("#feuille").innerHTML = `
+    <h3>${base ? "🔁 Tu préfères faire quoi ?" : "⏩ Avancer quel travail ?"}</h3>
+    <p class="sous" style="margin:0">${base ? `Ce que tu choisis passe ${esc(quand(j))}, et « ${esc(base.matiere)} » prend sa place, à son jour à lui
+      (sauf si c'est trop tard pour lui : il est à rendre ${esc(quand(base.pour))}).`
+      : `Ce que tu choisis passe ${esc(quand(j))}.`}</p>
+    ${Object.keys(parJour).length ? Object.entries(parJour).map(([d, xs]) => `<h4 style="margin:14px 4px 6px">${esc(dateLongue(d))}</h4>` + xs.map(x =>
+      `<button class="e-version" data-prendre="${esc(x.id)}" style="margin-top:8px">
+        <b><span class="pastille" style="background:${couleur(x.matiere)}">${esc(x.matiere)}</span> ${x.minutes} min</b>
+        <span class="e-version-jour">${esc(x.tache)}</span></button>`).join("")).join("")
+      : `<div class="vide" style="margin-top:14px">Rien d'autre de prévu pour l'instant 🌿</div>`}
+    <div class="boutons"><button class="btn" data-fermer>Annuler</button></div>`;
+  $("#feuille").dataset.jour = j; $("#feuille").dataset.echange = echange || "";
+  $("#detail").classList.add("ouvert");
 }
 
 /* ---------- « Pas ça ? » : choisir soi-même le genre d'une éval ---------- */
@@ -1077,6 +1111,21 @@ $("#detail").addEventListener("click", ev => {
     return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
   }
   if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
+  const ech = ev.target.closest("[data-echanger]");
+  if (ech) return ouvrirChoixTravail(null, ech.dataset.echanger);
+  const pr = ev.target.closest("[data-prendre]");
+  if (pr){
+    const tous = tousLesBlocs(), x = tous.find(y => y.id === pr.dataset.prendre); if (!x) return;
+    const j = $("#feuille").dataset.jour, echange = $("#feuille").dataset.echange;
+    const base = echange ? tous.find(y => y.id === echange) : null;
+    REG.deplaces = REG.deplaces || {};
+    REG.deplaces[x.id] = j;
+    if (base && x.date < base.pour) REG.deplaces[base.id] = x.date;   // l'autre prend sa place
+    dernierDetail = null; fermerDetail();
+    if (!base) return sauverReg(`C'est noté : ${x.matiere} ${quand(j)} ⏩`);
+    return sauverReg(x.date < base.pour ? `C'est noté : ${x.matiere} ${quand(j)}, ${base.matiere} ${quand(x.date)} 🔁`
+      : `C'est noté : ${x.matiere} ${quand(j)} ⏩ (${base.matiere} reste ${quand(j)} : c'est à rendre ${quand(base.pour)})`);
+  }
   const gg = ev.target.closest("[data-g]");
   if (gg){
     const cle = $("#feuille").dataset.cle;
@@ -1139,6 +1188,8 @@ $("#app").addEventListener("click", ev => {
     return sauverReg("Supprimé 🗑️ (tu peux le remettre en bas de l'onglet Devoirs)");
   }
   if (ev.target.closest("[data-remettre]")){ REG.caches = {}; return sauverReg("Tout est revenu ♻️"); }
+  const av = ev.target.closest("[data-avancer]");
+  if (av) return ouvrirChoixTravail(av.dataset.avancer, null);
   const gn = ev.target.closest("[data-genre]");
   if (gn) return ouvrirGenre(gn.dataset.genre);
   const aj = ev.target.closest("[data-ajout]");

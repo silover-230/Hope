@@ -197,6 +197,17 @@ def replanifier(donnees: dict, config: dict, now: datetime) -> None:
     blocs += taches_de_la_semaine(config, today)            # ex. organiser tes fiches chaque dimanche
     donnees["taches_de_la_semaine"] = config.get("taches_de_la_semaine") or []   # le site refait le même calcul
     blocs = [b for b in blocs if b["id"] not in caches]  # séances supprimées sur le site
+    # « 🔁 Faire autre chose à la place » / « ⏩ Avancer » sur le site : séance mise à un autre jour
+    deplaces = (donnees.get("reglages") or {}).get("deplaces") or {}
+    def deplacer(b, limite):
+        j = deplaces.get(b["id"])
+        if isinstance(j, str) and today.isoformat() <= j < limite:
+            b["date"], b["deplace"] = j, True
+    for b in blocs:
+        deplacer(b, b.get("pour", "9999-12-31"))
+    for e in evals:
+        for b in e.get("plan", []):
+            deplacer(b, e["date"])
     estimes = {str(d["id"]): d.get("minutes_estimees") for d in tous_devoirs}
     for d in donnees.get("devoirs", []):  # le site s'en sert pour refaire le même calcul
         if estimes.get(str(d.get("id"))):
@@ -352,7 +363,7 @@ def lire_reglages(donnees: dict, sujet: str, code: str) -> None:
             if isinstance(reg, dict) and int(reg.get("t", 0)) > meilleur:
                 meilleur = int(reg["t"])
                 donnees["reglages"] = {"t": meilleur, "decoupes": reg.get("decoupes") or {}, "perso": reg.get("perso") or [],
-                                       "genres": reg.get("genres") or {},
+                                       "genres": reg.get("genres") or {}, "deplaces": reg.get("deplaces") or {},
                                        "caches": reg.get("caches") or {}}
         except Exception:
             continue  # message illisible (pas chiffré avec ton code) : ignoré

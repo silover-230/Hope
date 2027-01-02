@@ -286,7 +286,8 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         libre[t0] = [[max(a, minute_actuelle), b] for a, b in libre[t0] if b - max(a, minute_actuelle) >= 10]
 
     tous = [(ev["date"], 0, b) for ev in evals for b in ev.get("plan", [])] + [(b["pour"], 1, b) for b in devoirs_blocs]
-    tous.sort(key=lambda x: (x[0], x[2]["date"], x[1], 1 if x[2].get("ecart") else 0))
+    # les séances que tu as déplacées toi-même passent en premier (elles ont leur place le jour choisi)
+    tous.sort(key=lambda x: (0 if x[2].get("deplace") else 1, x[0], x[2]["date"], x[1], 1 if x[2].get("ecart") else 0))
 
     fin_groupe: dict[tuple, int] = {}  # (jour, matière, échéance) -> fin de la dernière séance placée
 
@@ -313,7 +314,11 @@ def placer_dans_creneaux(evals: list[dict], devoirs_blocs: list[dict], fenetres:
         dernier = date.fromisoformat(limite) - timedelta(days=1)
         ordre = [prevu - timedelta(days=k) for k in range((prevu - aujourd_hui).days + 1)]
         ordre += [prevu + timedelta(days=k) for k in range(1, (dernier - prevu).days + 1)]
-        if b.get("chaque_jour"):
+        if b.get("deplace"):   # c'est toi qui as choisi ce jour : on n'y touche pas (en plus si pas de place)
+            if essayer(b["date"], b):
+                continue
+            ordre = [prevu]
+        elif b.get("chaque_jour"):
             if essayer(b["date"], b):
                 continue
             if b["date"] in fenetres and not fenetres[b["date"]]:
